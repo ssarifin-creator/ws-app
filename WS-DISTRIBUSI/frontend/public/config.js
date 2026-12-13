@@ -1,0 +1,1 @@
+window.DIST_API_URL = 'http://localhost:3100';

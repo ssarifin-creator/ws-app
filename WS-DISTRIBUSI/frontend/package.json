@@ -1,0 +1,9 @@
+{
+  "name": "ws-distribusi-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web frontend for WS Distribusi",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

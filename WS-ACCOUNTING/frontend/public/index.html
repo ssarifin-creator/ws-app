@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153a32">
+  <link rel="icon" type="image/png" href="/images/wisdom-sun-logo.png">
+  <title>WS Accounting</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/config.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="auth-root"></div>
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="WS Accounting">
+        <img class="brand-logo" src="/images/wisdom-sun-logo.png" alt="">
+        <span><strong>WS Accounting</strong><small>AKUNTANSI USAHA</small></span>
+      </a>
+      <nav class="navigation" aria-label="Menu utama">
+        <button class="nav-link active" data-page="dashboard"><span>◫</span>Dashboard</button>
+        <button class="nav-link" data-page="accounts"><span>▦</span>Daftar akun</button>
+        <button class="nav-link" data-page="journals"><span>≡</span>Jurnal umum</button>
+        <button class="nav-link" data-page="ledger"><span>▤</span>Buku besar</button>
+        <button class="nav-link" data-page="trial-balance"><span>⊞</span>Neraca saldo</button>
+        <button class="nav-link" data-page="profit-loss"><span>↗</span>Laba rugi</button>
+        <button class="nav-link" data-page="balance-sheet"><span>◫</span>Neraca</button>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="status-dot"></span>
+        <div><small>Admin</small><strong id="user-email">-</strong></div>
+        <button class="icon-button" data-action="logout" aria-label="Keluar">↪</button>
+      </div>
+    </aside>
+    <main class="main-content">
+      <header class="topbar">
+        <div><span class="eyebrow">SISTEM AKUNTANSI</span><h1 id="page-title">Dashboard</h1></div>
+        <div class="today" id="today-label"></div>
+      </header>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section id="page-content" aria-live="polite"></section>
+    </main>
+  </div>
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header class="modal-header"><h2 id="modal-title"></h2><button class="icon-button" data-action="close-modal" aria-label="Tutup">×</button></header>
+      <div id="modal-content"></div>
+    </section>
+  </div>
+</body>
+</html>

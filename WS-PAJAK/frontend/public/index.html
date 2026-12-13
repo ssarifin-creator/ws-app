@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153a32">
+  <link rel="icon" type="image/png" href="/images/wisdom-sun-logo.png">
+  <title>WS Pajak</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/config.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div id="auth-root"></div>
+  <div class="app-shell" id="app-shell" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="/" aria-label="WS Pajak">
+        <img class="brand-logo" src="/images/wisdom-sun-logo.png" alt="">
+        <span><strong>WS Pajak</strong><small>ADMINISTRASI PAJAK</small></span>
+      </a>
+      <nav class="navigation" aria-label="Menu utama">
+        <button class="nav-link active" data-page="dashboard"><span>◫</span>Dashboard</button>
+        <button class="nav-link" data-page="profile"><span>♙</span>Profil wajib pajak</button>
+        <button class="nav-link" data-page="records"><span>▦</span>Pencatatan pajak</button>
+        <button class="nav-link" data-page="payments"><span>↓</span>Pembayaran</button>
+        <button class="nav-link" data-page="reports"><span>▤</span>Laporan periode</button>
+      </nav>
+      <div class="sidebar-footer">
+        <span class="status-dot"></span>
+        <div><small>Admin</small><strong id="user-email">-</strong></div>
+        <button class="icon-button" data-action="logout" aria-label="Keluar">↪</button>
+      </div>
+    </aside>
+    <main class="main-content">
+      <header class="topbar">
+        <div><span class="eyebrow">ADMINISTRASI WAJIB PAJAK</span><h1 id="page-title">Dashboard</h1></div>
+        <div class="today" id="today-label"></div>
+      </header>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <section id="page-content" aria-live="polite"></section>
+    </main>
+  </div>
+</body>
+</html>

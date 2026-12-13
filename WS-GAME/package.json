@@ -1,0 +1,9 @@
+{
+  "name": "ws-game-cat-mouse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser game where a cat chases a mouse",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
