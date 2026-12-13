@@ -1,0 +1,33 @@
+<form class="modal-form" data-form="user">
+  <div class="form-grid master-form-grid">
+    <div class="field full">
+      <label for="user-email">Email *</label>
+      <input id="user-email" name="email" type="email" maxlength="254" autocomplete="email" required>
+    </div>
+    <div class="field">
+      <label for="user-password">Password *</label>
+      <div class="password-input-wrap">
+        <input id="user-password" name="password" type="password" minlength="8" autocomplete="new-password" required>
+        <button class="password-toggle" type="button" data-action="toggle-password" data-target="user-password" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
+          <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+        </button>
+      </div>
+      <small class="secondary-cell">Minimal 8 karakter, maksimal 72 byte UTF-8.</small>
+    </div>
+    <div class="field">
+      <label for="user-password-confirmation">Konfirmasi password *</label>
+      <div class="password-input-wrap">
+        <input id="user-password-confirmation" name="password_confirmation" type="password" minlength="8" autocomplete="new-password" required>
+        <button class="password-toggle" type="button" data-action="toggle-password" data-target="user-password-confirmation" data-label="konfirmasi password" aria-label="Tampilkan konfirmasi password" aria-pressed="false">
+          <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+          <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+    <button class="btn btn-primary" type="submit">Simpan user</button>
+  </div>
+</form>

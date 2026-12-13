@@ -1,0 +1,50 @@
+<form class="modal-form" data-form="resource">
+  <div class="form-grid master-form-grid">
+    <div class="field">
+      <label for="field-sku">SKU (otomatis)</label>
+      <input id="field-sku" name="sku" type="text" readonly aria-readonly="true">
+      <small class="secondary-cell">Nomor dibuat otomatis dan tidak dapat diubah.</small>
+    </div>
+    <div class="field">
+      <label for="field-name">Nama produk *</label>
+      <input id="field-name" name="name" type="text" required>
+    </div>
+    <div class="field">
+      <label for="field-category">Kategori</label>
+      <input id="field-category" name="category" type="text">
+    </div>
+    <div class="field">
+      <label for="field-price">Harga jual *</label>
+      <input id="field-price" name="price" type="number" min="0" step="0.01" required>
+    </div>
+    <div class="field">
+      <label for="field-cost">Harga modal</label>
+      <input id="field-cost" name="cost" type="number" min="0" step="0.01">
+    </div>
+    <div class="field">
+      <label for="field-stock">Stok awal *</label>
+      <input id="field-stock" name="stock" type="number" min="0" step="1" required>
+    </div>
+    <div class="field full">
+      <label for="field-supplier_id">Supplier</label>
+      <select id="field-supplier_id" name="supplier_id">
+        <option value="">Tanpa supplier</option>
+      </select>
+    </div>
+    <div class="photo-upload">
+      <div id="photo-preview"><div class="photo-preview-placeholder">Belum ada foto</div></div>
+      <div>
+        <div class="field">
+          <label for="product-photo">Foto produk</label>
+          <input id="product-photo" type="file" accept="image/jpeg,image/png,image/webp">
+          <small class="photo-help">Pilih JPG, PNG, atau WebP. Maksimal 2 MB.</small>
+        </div>
+        <input type="hidden" name="image_url" id="image-url" value="">
+      </div>
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+    <button class="btn btn-primary" type="submit">Simpan</button>
+  </div>
+</form>

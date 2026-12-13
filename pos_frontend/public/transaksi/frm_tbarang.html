@@ -1,0 +1,32 @@
+<div class="modal-head">
+  <div>
+    <h2>Penerimaan barang</h2>
+    <span class="pos-modal-caption">Periksa barang yang diterima berdasarkan purchase order.</span>
+  </div>
+  <button class="close-button" data-action="close-modal" aria-label="Tutup">×</button>
+</div>
+<form class="goods-receipt-form" data-form="goods-receipt">
+  <div class="goods-receipt-body">
+    <div class="goods-receipt-meta">
+      <div><span>Nomor PO</span><strong data-receipt-po-number></strong></div>
+      <div><span>Tanggal PO</span><strong data-receipt-po-date></strong></div>
+      <div><span>Supplier</span><strong data-receipt-supplier></strong></div>
+      <div><span>Status</span><strong>Menunggu penerimaan</strong></div>
+    </div>
+    <div class="table-wrap">
+      <table class="goods-receipt-table">
+        <thead>
+          <tr><th>SKU</th><th>Nama produk</th><th>Jumlah PO</th><th>Qty diterima</th><th>Harga beli/unit</th><th>Subtotal diterima</th></tr>
+        </thead>
+        <tbody data-receipt-items></tbody>
+      </table>
+    </div>
+    <div class="goods-receipt-total"><span>Total PO</span><strong data-receipt-total></strong></div>
+    <p class="goods-receipt-note">Konfirmasi penerimaan akan menambah jumlah barang pada stok sesuai PO.</p>
+  </div>
+  <div class="modal-actions goods-receipt-actions">
+    <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+    <button class="btn btn-secondary" type="submit" data-print-goods-receipt="false">Terima barang</button>
+    <button class="btn btn-primary" type="submit" data-print-goods-receipt="true">Terima &amp; Cetak</button>
+  </div>
+</form>

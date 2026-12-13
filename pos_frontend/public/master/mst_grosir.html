@@ -1,0 +1,52 @@
+<section class="panel grosir-profile" data-grosir-profile="true">
+  <div class="grosir-profile-identity">
+    <img data-grosir-profile-photo alt="Foto toko" hidden>
+    <div class="grosir-profile-identity-placeholder" data-grosir-profile-photo-placeholder>Foto toko belum tersedia</div>
+    <h2 data-grosir-profile-name></h2>
+  </div>
+  <header class="grosir-profile-header">
+    <div>
+      <span class="grosir-profile-eyebrow">Profil toko</span>
+      <h2>Informasi Grosir</h2>
+      <p>Perbarui informasi grosir dan kontak pemilik.</p>
+    </div>
+    <span class="grosir-profile-id" data-grosir-id></span>
+  </header>
+  <form class="grosir-profile-form" data-form="grosir-profile">
+    <div class="grosir-profile-grid">
+      <div class="field">
+        <label for="grosir-name">Nama grosir <span aria-hidden="true">*</span></label>
+        <input id="grosir-name" name="nama_grosir" type="text" maxlength="200" autocomplete="organization" required>
+      </div>
+      <div class="field">
+        <label for="grosir-owner">Nama pemilik <span aria-hidden="true">*</span></label>
+        <input id="grosir-owner" name="owner" type="text" maxlength="200" autocomplete="name" required>
+      </div>
+      <div class="field">
+        <label for="grosir-phone">Nomor telepon</label>
+        <input id="grosir-phone" name="no_telp" type="tel" maxlength="32" autocomplete="tel">
+      </div>
+      <div class="field grosir-profile-wide">
+        <label for="grosir-address">Alamat grosir</label>
+        <textarea id="grosir-address" name="alamat" rows="3" maxlength="1000" autocomplete="street-address"></textarea>
+      </div>
+      <div class="field grosir-profile-photo">
+        <label for="grosir-photo">Foto toko</label>
+        <div class="grosir-photo-row">
+          <div class="grosir-photo-frame">
+            <img id="grosir-photo-preview" data-grosir-photo-preview alt="Pratinjau foto toko" hidden>
+            <div class="grosir-photo-placeholder" data-grosir-photo-placeholder>Belum ada foto toko</div>
+          </div>
+          <div class="grosir-photo-input">
+            <input id="grosir-photo" name="foto_toko" type="file" accept="image/jpeg,image/png,image/webp">
+            <small>JPG, PNG, atau WebP; maksimal 2 MB. Kosongkan jika tidak ingin mengganti foto.</small>
+          </div>
+        </div>
+      </div>
+    </div>
+    <footer class="grosir-profile-actions">
+      <button class="btn btn-primary" type="submit">Simpan perubahan</button>
+    </footer>
+  </form>
+</section>
+<script>window.location.replace('/?page=wholesale');</script>

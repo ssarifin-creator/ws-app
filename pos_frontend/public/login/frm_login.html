@@ -1,0 +1,68 @@
+<section class="login-screen" id="login-screen" aria-labelledby="login-title">
+  <div class="login-card">
+    <div class="login-brand"><img class="login-brand-mark" src="/images/wisdom-sun-logo.png?v=wisdom-sun-logo" alt="Wisdom Sun"><span class="login-brand-name">WS POS</span></div>
+    <div id="login-view">
+      <h1 class="login-title" id="login-title">Masuk ke WS POS</h1>
+      <p class="login-description">Gunakan email dan password akun Anda.</p>
+      <div class="login-error" id="login-error" role="alert" hidden></div>
+      <div class="login-success" id="login-success" role="status" hidden></div>
+      <form class="login-form" id="login-form" data-form="login">
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required>
+          <button class="login-field-action" type="button" data-action="send-email-verification">Kirim tautan verifikasi</button>
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <div class="password-input-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required>
+            <button class="password-toggle" type="button" data-action="toggle-password" data-target="login-password" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
+              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+            </button>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Masuk</button>
+      </form>
+      <p class="login-register-link">Belum punya akun? <a href="/?page=register">Daftar</a></p>
+    </div>
+    <div id="register-view" hidden>
+      <h1 class="login-title" id="register-title">Daftar Grosir</h1>
+      <p class="login-description">Daftarkan profil grosir dan akun pemilik untuk mulai menggunakan WS POS.</p>
+      <p class="registration-access-note">Akun baru memiliki akses ke seluruh master, transaksi, dan laporan.</p>
+      <div class="login-error" id="register-error" role="alert" hidden></div>
+      <div class="login-success" id="register-success" role="status" hidden></div>
+      <form class="login-form" id="register-form" data-form="register">
+        <div class="field"><label for="register-store-name">Nama grosir</label><input id="register-store-name" name="nama_grosir" type="text" maxlength="200" autocomplete="organization" required></div>
+        <div class="field"><label for="register-owner">Nama pemilik</label><input id="register-owner" name="owner" type="text" maxlength="200" autocomplete="name" required></div>
+        <div class="field"><label for="register-phone">Nomor telepon</label><input id="register-phone" name="no_telp" type="tel" maxlength="32" autocomplete="tel"></div>
+        <div class="field"><label for="register-address">Alamat grosir</label><textarea id="register-address" name="alamat" rows="3" maxlength="1000" autocomplete="street-address"></textarea></div>
+        <div class="field">
+          <label for="register-store-photo">Foto toko (opsional)</label>
+          <input id="register-store-photo" name="foto_toko" type="file" accept="image/jpeg,image/png,image/webp">
+          <small class="donation-help">Format JPG, PNG, atau WebP; maksimal 2 MB.</small>
+        </div>
+        <div class="field"><label for="register-email">Email</label><input id="register-email" name="email" type="email" autocomplete="email" maxlength="254" required></div>
+        <div class="field">
+          <label for="register-password">Password</label>
+          <div class="password-input-wrap"><input id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+            <button class="password-toggle" type="button" data-action="toggle-password" data-target="register-password" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
+              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6-6-10-6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="register-password-confirmation">Konfirmasi password</label>
+          <div class="password-input-wrap"><input id="register-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
+            <button class="password-toggle" type="button" data-action="toggle-password" data-target="register-password-confirmation" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
+              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+            </button>
+          </div>
+        </div>
+        <button class="btn btn-primary" type="submit">Daftar dan verifikasi email</button>
+      </form>
+      <p class="login-register-link">Sudah punya akun? <a href="/">Masuk</a></p>
+    </div>
+  </div>
+</section>

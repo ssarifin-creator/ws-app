@@ -1,0 +1,36 @@
+<div class="modal-head">
+  <div>
+    <h2>Retur penjualan</h2>
+    <span class="pos-modal-caption">Pilih transaksi dan jumlah barang yang dikembalikan.</span>
+  </div>
+  <button class="close-button" data-action="close-modal" aria-label="Tutup">×</button>
+</div>
+<form class="return-form" data-form="return">
+  <div class="return-form-body">
+    <div class="field">
+      <label for="return-sale">Transaksi penjualan</label>
+      <select id="return-sale" name="sale_id" required disabled>
+        <option value="">Pilih nomor invoice</option>
+      </select>
+    </div>
+    <div class="return-items" id="return-items">
+      <div class="empty">Pilih transaksi untuk melihat barang yang dapat diretur.</div>
+    </div>
+    <div class="field return-reason">
+      <label for="return-reason">Alasan retur</label>
+      <textarea id="return-reason" name="reason" maxlength="500" required placeholder="Tuliskan alasan pengembalian barang"></textarea>
+    </div>
+    <div class="return-estimate">
+      <span>Estimasi nilai retur</span>
+      <strong id="return-estimated-total">Rp0</strong>
+    </div>
+    <div class="empty return-no-sales" data-return-no-sales hidden>
+      Tidak ada transaksi dengan barang yang masih dapat diretur.
+    </div>
+  </div>
+  <div class="modal-actions return-actions">
+    <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+    <button class="btn btn-secondary" type="submit" data-print-return="false" disabled>Simpan retur</button>
+    <button class="btn btn-primary" type="submit" data-print-return="true" disabled>Simpan &amp; Cetak</button>
+  </div>
+</form>

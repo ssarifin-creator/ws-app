@@ -1,0 +1,48 @@
+<div class="modal-head">
+  <div>
+    <h2>Penjualan baru</h2>
+    <span class="pos-modal-caption">Pilih produk untuk ditambahkan ke transaksi.</span>
+  </div>
+  <button class="close-button" data-action="close-modal" aria-label="Tutup">×</button>
+</div>
+<form class="pos-form" data-form="sale">
+  <div class="pos-layout">
+    <section class="pos-catalog">
+      <div class="pos-catalog-head">
+        <div>
+          <h3>Daftar produk</h3>
+          <span>Pilih item untuk menambahkan ke penjualan</span>
+        </div>
+        <input id="pos-product-search" type="search" class="pos-search" placeholder="Cari produk atau SKU..." autocomplete="off" aria-label="Cari produk">
+      </div>
+      <div class="pos-category-tabs" id="pos-category-tabs"></div>
+      <div class="pos-product-table-wrap" id="pos-product-grid"></div>
+    </section>
+    <aside class="pos-checkout">
+      <div class="pos-checkout-header">
+        <div class="field">
+          <label for="sale-customer">Customer</label>
+          <select id="sale-customer" name="customer_id">
+            <option value="">Pelanggan umum</option>
+          </select>
+        </div>
+        <div class="pos-cart-title">
+          <strong>Daftar pesanan</strong>
+          <span id="sale-item-count">0 item</span>
+        </div>
+      </div>
+      <div class="pos-cart" id="sale-items-body">
+        <div class="pos-cart-empty">Pilih produk dari katalog untuk memulai penjualan.</div>
+      </div>
+      <div class="pos-summary">
+        <div><span>Subtotal</span><strong id="sale-subtotal">Rp0</strong></div>
+        <div class="pos-grand-total"><span>Total</span><strong id="sale-total">Rp0</strong></div>
+      </div>
+      <div class="pos-checkout-actions">
+        <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+        <button class="btn btn-secondary" type="submit" data-print-receipt="false">Simpan</button>
+        <button class="btn btn-primary pos-submit" type="submit" data-print-receipt="true">Simpan &amp; Cetak</button>
+      </div>
+    </aside>
+  </div>
+</form>

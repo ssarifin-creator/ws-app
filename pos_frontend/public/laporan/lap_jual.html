@@ -1,0 +1,43 @@
+<section class="panel" data-report-template="sales">
+  <div class="panel-head">
+    <div>
+      <h2 class="report-title" data-report-title>Laporan Penjualan</h2>
+      <p class="report-meta" data-report-date></p>
+    </div>
+  </div>
+  <div class="report-filters no-print">
+    <div class="field">
+      <label for="report-from">Dari tanggal</label>
+      <input id="report-from" type="date">
+    </div>
+    <div class="field">
+      <label for="report-to">Sampai tanggal</label>
+      <input id="report-to" type="date">
+    </div>
+    <button class="btn btn-primary" data-action="filter-report">Tampilkan</button>
+    <button class="btn btn-secondary" data-action="export-report">Ekspor CSV</button>
+  </div>
+  <div class="report-summary" data-sales-summary></div>
+  <div class="content-grid sales-report-details" data-sales-details>
+    <section class="panel">
+      <div class="panel-head"><h2>Penjualan per hari</h2></div>
+      <div class="table-wrap" data-sales-daily-table hidden>
+        <table>
+          <thead><tr><th>Tanggal</th><th>Transaksi</th><th>Pendapatan</th></tr></thead>
+          <tbody data-sales-daily-rows></tbody>
+        </table>
+      </div>
+      <div class="empty" data-sales-daily-empty hidden></div>
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Produk teratas</h2></div>
+      <div class="table-wrap" data-sales-top-table hidden>
+        <table>
+          <thead><tr><th>Produk</th><th>Qty</th><th>Pendapatan</th></tr></thead>
+          <tbody data-sales-top-rows></tbody>
+        </table>
+      </div>
+      <div class="empty" data-sales-top-empty hidden></div>
+    </section>
+  </div>
+</section>

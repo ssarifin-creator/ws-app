@@ -1,0 +1,46 @@
+<div class="modal-head">
+  <div>
+    <h2>Buat purchase order</h2>
+    <span class="pos-modal-caption">Pilih produk yang akan dipesan dari supplier.</span>
+  </div>
+  <button class="close-button" data-action="close-modal" aria-label="Tutup">×</button>
+</div>
+<form class="pos-form" data-form="purchase-order">
+  <div class="pos-layout">
+    <section class="pos-catalog">
+      <div class="pos-catalog-head">
+        <div>
+          <h3>Daftar produk</h3>
+          <span>Pilih item untuk ditambahkan ke PO</span>
+        </div>
+        <input id="pos-product-search" type="search" class="pos-search" placeholder="Cari produk atau SKU..." autocomplete="off" aria-label="Cari produk">
+      </div>
+      <div class="pos-category-tabs" id="pos-category-tabs"></div>
+      <div class="pos-product-table-wrap" id="pos-product-grid"></div>
+    </section>
+    <aside class="pos-checkout">
+      <div class="pos-checkout-header">
+        <div class="field">
+          <label for="po-supplier">Supplier</label>
+          <select id="po-supplier" name="supplier_id" required>
+            <option value="">Pilih supplier</option>
+          </select>
+        </div>
+        <div class="pos-cart-title">
+          <strong>Daftar pesanan</strong>
+          <span id="po-item-count">0 item</span>
+        </div>
+      </div>
+      <div class="pos-cart" id="po-items-body"></div>
+      <div class="pos-summary">
+        <div class="pos-grand-total"><span>Total PO</span><strong id="po-total">Rp0</strong></div>
+        <small>Stok bertambah setelah PO diterima.</small>
+      </div>
+      <div class="pos-checkout-actions">
+        <button type="button" class="btn btn-secondary" data-action="close-modal">Batal</button>
+        <button class="btn btn-secondary" type="submit" data-print-purchase-order="false">Simpan PO</button>
+        <button class="btn btn-primary pos-submit" type="submit" data-print-purchase-order="true">Simpan &amp; Cetak</button>
+      </div>
+    </aside>
+  </div>
+</form>
