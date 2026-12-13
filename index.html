@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102b27">
+  <link rel="icon" type="image/png" href="./images/wisdom-sun-logo.png">
+  <title>Workspace WS</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
+      color: #172a27;
+      background: #f3f6f5;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --green: #136b55;
+      --muted: #64736f;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      background:
+        radial-gradient(ellipse at 85% 4%, rgba(196, 230, 215, .72), transparent 34rem),
+        #f3f6f5;
+    }
+
+    .page {
+      width: min(1120px, calc(100% - 48px));
+      margin: 0 auto;
+      padding: 34px 0 28px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #314440;
+      font-size: .94rem;
+      font-weight: 700;
+      letter-spacing: .02em;
+    }
+
+    .brand-logo {
+      display: block;
+      width: 92px;
+      height: 69px;
+      border-radius: 12px;
+      background: #fffdf6;
+      object-fit: contain;
+      box-shadow: 0 4px 14px rgba(22, 52, 43, .08);
+    }
+
+    .hero {
+      padding: clamp(42px, 7vw, 72px) 0 30px;
+    }
+
+    .eyebrow {
+      margin: 0 0 14px;
+      color: var(--green);
+      font-size: .75rem;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      max-width: 720px;
+      margin: 0;
+      color: #102b27;
+      font-size: clamp(2.5rem, 7vw, 4.7rem);
+      letter-spacing: -.065em;
+      line-height: 1.02;
+    }
+
+    .intro {
+      max-width: 610px;
+      margin: 20px 0 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.12rem);
+      line-height: 1.7;
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 28px 0 16px;
+    }
+
+    .section-heading h2 {
+      margin: 0;
+      color: #203b35;
+      font-size: 1.05rem;
+      letter-spacing: -.02em;
+    }
+
+    .section-heading span {
+      color: #81908c;
+      font-size: .85rem;
+    }
+
+    .app-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 24px 18px;
+    }
+
+    .app-card {
+      --accent: #17664f;
+      --tint: #e8f4ee;
+      position: relative;
+      display: grid;
+      width: min(100%, 174px);
+      aspect-ratio: 1;
+      align-content: center;
+      justify-items: center;
+      justify-self: center;
+      gap: 12px;
+      padding: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(23, 102, 79, .16);
+      border-radius: 50%;
+      background: radial-gradient(circle at 34% 25%, #fff 0, var(--tint) 82%);
+      color: inherit;
+      text-decoration: none;
+      box-shadow: 0 10px 24px rgba(22, 52, 43, .08), inset 0 1px 0 rgba(255, 255, 255, .9);
+      transition: box-shadow .2s ease, transform .2s ease, background .2s ease;
+    }
+
+    .app-card::before {
+      position: absolute;
+      inset: 8px;
+      border: 1px solid rgba(23, 102, 79, .12);
+      border-radius: 50%;
+      content: "";
+      pointer-events: none;
+    }
+
+    .app-card--pos { --accent: #17664f; --tint: #e5f3eb; }
+    .app-card--distribution { --accent: #247397; --tint: #e6f2f7; }
+    .app-card--accounting { --accent: #8056a3; --tint: #f0eafa; }
+    .app-card--game { --accent: #c66b31; --tint: #fff0e4; }
+    .app-card--tax { --accent: #ad4d62; --tint: #fae9ed; }
+
+    .app-card:hover,
+    .app-card:focus-visible {
+      transform: translateY(-5px) scale(1.035);
+      outline: 3px solid color-mix(in srgb, var(--accent) 25%, transparent);
+      outline-offset: 3px;
+      box-shadow: 0 18px 34px rgba(22, 52, 43, .16), inset 0 1px 0 rgba(255, 255, 255, .9);
+    }
+
+    .card-top {
+      display: contents;
+    }
+
+    .app-mark {
+      display: grid;
+      width: 58px;
+      height: 58px;
+      place-items: center;
+      border: 3px solid rgba(255, 255, 255, .78);
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .04em;
+      box-shadow: 0 5px 12px rgba(21, 54, 45, .16);
+      transition: transform .2s ease;
+    }
+
+    .arrow {
+      position: absolute;
+      top: 24px;
+      right: 27px;
+      display: grid;
+      width: 25px;
+      height: 25px;
+      place-items: center;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, .78);
+      color: var(--accent);
+      font-size: 1rem;
+      transition: transform .2s ease;
+    }
+
+    .app-card:hover .arrow,
+    .app-card:focus-visible .arrow {
+      transform: translate(2px, -2px);
+    }
+
+    .app-card:hover .app-mark,
+    .app-card:focus-visible .app-mark {
+      transform: scale(1.08) rotate(-5deg);
+    }
+
+    .app-card h3 {
+      margin: 0;
+      color: #19332d;
+      font-size: 1rem;
+      letter-spacing: -.025em;
+      text-align: center;
+    }
+
+    .app-card p {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    footer {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      margin-top: 24px;
+      color: #84918d;
+      font-size: .82rem;
+      line-height: 1.5;
+    }
+
+    @media (max-width: 520px) {
+      .page { width: min(100% - 32px, 420px); padding-top: 22px; }
+      .app-grid { gap: 18px 12px; }
+      .section-heading span { display: none; }
+      footer { flex-direction: column; gap: 6px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="topbar">
+      <img class="brand-logo" src="./images/wisdom-sun-logo.png" alt="Logo Wisdom Sun">
+      <span>Workspace</span>
+    </header>
+
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow">Satu pintu untuk semua aplikasi</p>
+      <h1 id="page-title">Selamat datang.</h1>
+      <p class="intro">Pilih aplikasi yang ingin Anda buka. Setiap aplikasi akan dibuka di tab baru.</p>
+    </section>
+
+    <section aria-labelledby="apps-title">
+      <div class="section-heading">
+        <h2 id="apps-title">Aplikasi Anda</h2>
+        <span>Workspace lokal</span>
+      </div>
+      <div class="app-grid">
+        <a class="app-card app-card--pos" href="http://localhost:8080/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">POS</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS POS</h3>
+          <p>Point of Sale dan pengelolaan operasional grosir.</p>
+        </a>
+        <a class="app-card app-card--distribution" href="http://localhost:8081/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">DIST</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS Distribusi</h3>
+          <p>Kelola stok, pembelian, penjualan, dan piutang distributor.</p>
+        </a>
+        <a class="app-card app-card--accounting" href="http://localhost:8082/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">ACC</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS Accounting</h3>
+          <p>Akses aplikasi akuntansi dan pencatatan keuangan.</p>
+        </a>
+        <a class="app-card app-card--tax" href="http://localhost:8084/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">PAJAK</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS Pajak</h3>
+          <p>Akses aplikasi administrasi dan pelaporan pajak.</p>
+        </a>
+        <a class="app-card app-card--game" href="http://localhost:8083/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">GAME</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS Game</h3>
+          <p>Buka aplikasi permainan WS.</p>
+        </a>
+      </div>
+    </section>
+
+    <footer>
+      <span>Pastikan server aplikasi yang dipilih sedang berjalan.</span>
+      <span>© Wisdom Sun</span>
+    </footer>
+  </main>
+</body>
+</html>
