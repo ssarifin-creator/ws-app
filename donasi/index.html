@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="any" href="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo">
+  <link rel="shortcut icon" type="image/png" href="/favicon.ico?v=wisdom-sun-logo">
+  <title>Donasi - Workspace WS</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1c2924;
+      --muted: #78827d;
+      --line: #e6e9e5;
+      --paper: #f5f6f2;
+      --green: #245c49;
+      --green-dark: #183c32;
+      --green-soft: #e7f1eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "Segoe UI", Arial, sans-serif;
+      font-size: 13px;
+    }
+    .page-head, main { width: 100%; max-width: 832px; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    .page-head {
+      padding: 36px 36px 20px;
+    }
+    .page-head h1 {
+      margin: 0;
+      color: var(--green-dark);
+      font-size: 23px;
+      line-height: 1.2;
+    }
+    .page-head p {
+      margin: 7px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    main {
+      padding: 0 36px 36px;
+    }
+    .panel {
+      max-width: 760px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+    }
+    .donation-panel {
+      padding: 24px;
+    }
+    .donation-icon {
+      display: grid;
+      width: 52px;
+      height: 52px;
+      place-items: center;
+      border-radius: 50%;
+      color: #a56b1c;
+      background: #fbf3df;
+      font-size: 24px;
+    }
+    .donation-panel h2 {
+      margin: 18px 0 8px;
+      color: var(--green-dark);
+      font-size: 16px;
+    }
+    .donation-panel > p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+    .donation-options {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 24px 0;
+    }
+    .donation-option {
+      min-height: 66px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      color: var(--ink);
+      background: #fff;
+      font-weight: 700;
+    }
+    .donation-option:hover,
+    .donation-option.selected {
+      border-color: var(--green);
+      color: var(--green-dark);
+      background: var(--green-soft);
+    }
+    .donation-note {
+      padding: 13px 15px;
+      border: 1px solid #f0d6aa;
+      border-radius: 7px;
+      color: #755421;
+      background: #fff8e9;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .donation-transfer {
+      margin-top: 24px;
+    }
+    .donation-transfer h3,
+    .donation-confirmation h3 {
+      margin: 0 0 11px;
+      color: var(--green-dark);
+      font-size: 12px;
+    }
+    .donation-accounts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin: 0;
+    }
+    .donation-account {
+      min-width: 0;
+      padding: 13px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #f9fbf8;
+    }
+    .donation-account dt {
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .donation-account dd {
+      margin: 6px 0 0;
+      color: var(--green-dark);
+      font-size: 15px;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+    .donation-account-name {
+      margin: 12px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .donation-account-name strong { color: var(--ink); }
+    .donation-confirmation {
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px solid var(--line);
+    }
+    .donation-confirmation h3 { margin-bottom: 8px; }
+    .donation-confirmation p {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .donation-confirmation-form {
+      display: grid;
+      gap: 14px;
+    }
+    .donation-form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .field {
+      display: grid;
+      gap: 7px;
+    }
+    .field.full { grid-column: 1 / -1; }
+    .field label {
+      color: #48564e;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .field input,
+    .field select {
+      width: 100%;
+      min-height: 38px;
+      padding: 8px 10px;
+      border: 1px solid #dfe5df;
+      border-radius: 5px;
+      background: #fff;
+    }
+    .donation-custom-field[hidden] { display: none; }
+    .donation-help {
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .donation-send-button {
+      justify-self: start;
+      min-height: 38px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 6px;
+      color: #fff;
+      background: var(--green);
+      font-weight: 700;
+    }
+    .donation-send-status {
+      color: var(--green-dark);
+      font-size: 12px;
+    }
+    @media (max-width: 650px) {
+      .page-head { padding: 24px 18px 18px; }
+      main { padding: 0 18px 24px; }
+      .donation-panel { padding: 18px; }
+      .donation-options,
+      .donation-accounts,
+      .donation-form-grid { grid-template-columns: 1fr; }
+      .donation-option { min-height: 48px; }
+      .donation-send-button { width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="page-head">
+    <h1>Donasi</h1>
+    <p>Dukung pengembangan dan pemeliharaan WS APLIKASI.</p>
+  </header>
+  <main>
+    <section class="panel donation-panel" aria-labelledby="donation-heading">
+      <div class="donation-icon" aria-hidden="true">❤</div>
+      <h2 id="donation-heading">Dukung Pengembangan WS APLIKASI</h2>
+      <p>Donasi Anda membantu pengembangan fitur, pemeliharaan sistem, dan peningkatan kualitas layanan WS APLIKASI.</p>
+      <div class="donation-options" aria-label="Pilihan nominal donasi">
+        <button class="donation-option" type="button" data-donation="50000">Rp50.000</button>
+        <button class="donation-option" type="button" data-donation="100000">Rp100.000</button>
+        <button class="donation-option" type="button" data-donation="custom">Nominal lain</button>
+      </div>
+      <div class="donation-note" id="donation-message" role="status">Pilih nominal donasi, lalu transfer ke salah satu rekening berikut atas nama Syamsul Arifin.</div>
+      <section class="donation-transfer" aria-labelledby="donation-transfer-title">
+        <h3 id="donation-transfer-title">Transfer bank</h3>
+        <dl class="donation-accounts">
+          <div class="donation-account"><dt>BRI</dt><dd>213501015773506</dd></div>
+          <div class="donation-account"><dt>BCA</dt><dd>6320677767</dd></div>
+          <div class="donation-account"><dt>HIBANK</dt><dd>610109081</dd></div>
+        </dl>
+        <p class="donation-account-name">Atas nama <strong>Syamsul Arifin</strong></p>
+      </section>
+      <section class="donation-confirmation" aria-labelledby="donation-confirmation-title">
+        <h3 id="donation-confirmation-title">Konfirmasi donasi</h3>
+        <p>Outlook klasik akan dibuka dengan rincian donasi dan bukti transfer terlampir. Periksa draf lalu tekan Kirim di Outlook.</p>
+        <form class="donation-confirmation-form" id="donation-confirmation-form">
+          <input id="donation-amount" name="amount" type="hidden">
+          <div class="donation-form-grid">
+            <div class="field">
+              <label for="donation-bank">Bank tujuan</label>
+              <select id="donation-bank" name="bank" required>
+                <option value="">Pilih bank</option>
+                <option value="BRI">BRI</option>
+                <option value="BCA">BCA</option>
+                <option value="HIBANK">HIBANK</option>
+              </select>
+            </div>
+            <div class="field donation-custom-field" id="donation-custom-field" hidden>
+              <label for="donation-custom-amount">Nominal transfer (Rp)</label>
+              <input id="donation-custom-amount" name="customAmount" type="number" min="1" max="1000000000" step="1">
+            </div>
+            <div class="field full">
+              <label for="donation-proof">Bukti transfer</label>
+              <input id="donation-proof" name="proof" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
+              <small class="donation-help">Format JPG, PNG, WebP, atau PDF; maksimal 4 MB.</small>
+            </div>
+          </div>
+          <button class="donation-send-button" type="submit">✉ Buka Outlook dengan lampiran</button>
+          <div class="donation-send-status" id="donation-send-status" role="status"></div>
+        </form>
+      </section>
+    </section>
+  </main>
+  <script src="/donasi/donation.js"></script>
+</body>
+</html>

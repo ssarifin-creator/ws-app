@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102b27">
-  <link rel="icon" type="image/png" href="./images/wisdom-sun-logo.png">
+  <link rel="icon" type="image/png" sizes="any" href="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo">
+  <link rel="shortcut icon" type="image/png" href="/favicon.ico?v=wisdom-sun-logo">
   <title>Workspace WS</title>
   <style>
     :root {
@@ -23,17 +24,22 @@
 
     body {
       min-width: 320px;
-      min-height: 100vh;
+      height: 100vh;
       margin: 0;
+      overflow: hidden;
       background:
         radial-gradient(ellipse at 85% 4%, rgba(196, 230, 215, .72), transparent 34rem),
         #f3f6f5;
     }
 
     .page {
+      display: flex;
+      height: 100vh;
+      flex-direction: column;
       width: min(1120px, calc(100% - 48px));
       margin: 0 auto;
-      padding: 34px 0 28px;
+      padding: 18px 0 12px;
+      overflow: hidden;
     }
 
     .topbar {
@@ -57,7 +63,7 @@
     }
 
     .hero {
-      padding: clamp(42px, 7vw, 72px) 0 30px;
+      padding: clamp(24px, 5vh, 48px) 0 18px;
     }
 
     .eyebrow {
@@ -73,14 +79,14 @@
       max-width: 720px;
       margin: 0;
       color: #102b27;
-      font-size: clamp(2.5rem, 7vw, 4.7rem);
+      font-size: clamp(2.35rem, 6vh, 4.2rem);
       letter-spacing: -.065em;
       line-height: 1.02;
     }
 
     .intro {
       max-width: 610px;
-      margin: 20px 0 0;
+      margin: 12px 0 0;
       color: var(--muted);
       font-size: clamp(1rem, 2vw, 1.12rem);
       line-height: 1.7;
@@ -91,7 +97,7 @@
       align-items: end;
       justify-content: space-between;
       gap: 16px;
-      margin: 28px 0 16px;
+      margin: 12px 0 10px;
     }
 
     .section-heading h2 {
@@ -108,8 +114,8 @@
 
     .app-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 24px 18px;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
     }
 
     .app-card {
@@ -117,7 +123,7 @@
       --tint: #e8f4ee;
       position: relative;
       display: grid;
-      width: min(100%, 174px);
+      width: min(100%, clamp(118px, 12.5vh, 174px));
       aspect-ratio: 1;
       align-content: center;
       justify-items: center;
@@ -148,6 +154,11 @@
     .app-card--accounting { --accent: #8056a3; --tint: #f0eafa; }
     .app-card--game { --accent: #c66b31; --tint: #fff0e4; }
     .app-card--tax { --accent: #ad4d62; --tint: #fae9ed; }
+    .app-card--donation { --accent: #d15d72; --tint: #fdebef; }
+    .app-card--about { --accent: #4a7d70; --tint: #e7f2ef; }
+    .app-card--hr { --accent: #5578a3; --tint: #edf3f9; }
+    .app-card--ppob { --accent: #6f8d3b; --tint: #eff4e4; }
+    .app-card--subscribe { --accent: #8a5f9e; --tint: #f5edf8; }
 
     .app-card:hover,
     .app-card:focus-visible {
@@ -205,9 +216,14 @@
     .app-card h3 {
       margin: 0;
       color: #19332d;
-      font-size: 1rem;
+      max-width: 100%;
+      font-size: clamp(.78rem, 1.2vw, 1rem);
       letter-spacing: -.025em;
+      line-height: 1.12;
       text-align: center;
+      overflow-wrap: normal;
+      word-break: normal;
+      white-space: nowrap;
     }
 
     .app-card p {
@@ -223,17 +239,27 @@
       display: flex;
       justify-content: space-between;
       gap: 16px;
-      margin-top: 24px;
+      margin-top: auto;
+      padding-top: 10px;
       color: #84918d;
       font-size: .82rem;
       line-height: 1.5;
     }
 
     @media (max-width: 520px) {
-      .page { width: min(100% - 32px, 420px); padding-top: 22px; }
-      .app-grid { gap: 18px 12px; }
+      .page { width: min(100% - 24px, 420px); padding-top: 10px; }
+      .brand-logo { width: 70px; height: 52px; }
+      .hero { padding: 18px 0 10px; }
+      .eyebrow { margin-bottom: 8px; }
+      h1 { font-size: clamp(2rem, 10vw, 3rem); }
+      .intro { margin-top: 8px; font-size: .9rem; line-height: 1.45; }
+      .app-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+      .app-card { width: min(100%, 78px); padding: 8px; gap: 6px; }
+      .app-mark { width: 38px; height: 38px; font-size: .58rem; }
+      .arrow { top: 10px; right: 10px; width: 18px; height: 18px; font-size: .75rem; }
+      .app-card h3 { font-size: .72rem; }
       .section-heading span { display: none; }
-      footer { flex-direction: column; gap: 6px; }
+      footer { font-size: .68rem; }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -244,7 +270,7 @@
 <body>
   <main class="page">
     <header class="topbar">
-      <img class="brand-logo" src="./images/wisdom-sun-logo.png" alt="Logo Wisdom Sun">
+      <img class="brand-logo" src="./Image/wisdom-sun-logo.png" alt="Logo Wisdom Sun">
       <span>Workspace</span>
     </header>
 
@@ -280,10 +306,35 @@
           <h3>WS Pajak</h3>
           <p>Akses aplikasi administrasi dan pelaporan pajak.</p>
         </a>
+        <a class="app-card app-card--hr" href="/hr/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">HR</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS HR</h3>
+          <p>Akses aplikasi sumber daya manusia.</p>
+        </a>
+        <a class="app-card app-card--ppob" href="/ppob/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">PPOB</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>WS PPOB</h3>
+          <p>Akses aplikasi pembayaran dan transaksi PPOB.</p>
+        </a>
         <a class="app-card app-card--game" href="http://localhost:8083/" target="_blank" rel="noopener noreferrer">
           <div class="card-top"><span class="app-mark" aria-hidden="true">GAME</span><span class="arrow" aria-hidden="true">↗</span></div>
           <h3>WS Game</h3>
           <p>Buka aplikasi permainan WS.</p>
+        </a>
+        <a class="app-card app-card--donation" href="/donasi/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">DONASI</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>Donasi</h3>
+          <p>Buka halaman donasi WS POS.</p>
+        </a>
+        <a class="app-card app-card--about" href="/tentang/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">INFO</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>Tentang</h3>
+          <p>Lihat informasi dan profil pengembang WS POS.</p>
+        </a>
+        <a class="app-card app-card--subscribe" href="/pendaftaran/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">PRO</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>Berlangganan App</h3>
+          <p>Lihat paket langganan aplikasi Workspace WS.</p>
         </a>
       </div>
     </section>

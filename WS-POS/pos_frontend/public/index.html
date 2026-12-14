@@ -51,7 +51,7 @@
         </div>
         <button class="nav-item" data-nav="about"><span class="nav-icon">ⓘ</span>Tentang</button>
       </nav>
-      <div class="side-bottom"><button class="btn btn-donation side-donation" type="button" data-nav="donation">❤ Donasi</button><div class="side-status"><span class="status-dot"></span><span id="db-status">Memeriksa koneksi</span></div><div>WS POS · Sistem kasir</div></div>
+      <div class="side-bottom"><div class="side-status"><span class="status-dot"></span><span id="db-status">Memeriksa koneksi</span></div><div>WS POS · Sistem kasir</div></div>
     </aside>
     <main>
       <header class="topbar"><div class="crumb">WS POS <span aria-hidden="true">/</span> <span id="crumb-current">Ringkasan</span></div><div class="top-actions"><span class="today-label" id="today-label"></span><div class="avatar" id="user-avatar">WS</div><button class="btn btn-secondary btn-sm" data-action="logout">Keluar</button></div></header>
@@ -326,7 +326,7 @@
         : state.page === 'returns'
           ? '<button class="btn btn-primary" data-action="new-return">＋ Retur baru</button>'
         : state.page === 'masters'
-          ? state.masterTab === 'users' ? '<button class="btn btn-primary" data-action="new-user">＋ Tambah user</button>' : `<button class="btn btn-primary" data-action="new-resource">＋ Tambah ${resourceLabels[state.masterTab].toLowerCase()}</button>`
+          ? state.masterTab === 'users' ? '<button class="btn btn-primary" data-action="new-user">＋ Tambah user</button>' : (state.masterTab === 'products' ? '<button class="btn btn-secondary" data-action="add-public-product">＋ Product umum</button> ' : '') + `<button class="btn btn-primary" data-action="new-resource">＋ ${state.masterTab === 'products' ? 'Product lokal' : 'Tambah ' + resourceLabels[state.masterTab].toLowerCase()}</button>`
           : state.page === 'reports'
             ? '<button class="btn btn-secondary" data-action="print-report">Cetak laporan</button>'
             : '';
@@ -585,6 +585,30 @@
           ? `<img class="photo-preview" src="${escapeHtml(row.image_url)}" alt="Pratinjau foto produk">`
           : '<div class="photo-preview-placeholder">Belum ada foto</div>';
       }
+      document.getElementById('modal-backdrop').classList.add('open');
+    }
+
+    async function openPublicProductModal() {
+      const items = await api('/api/public-products');
+      const modal = document.getElementById('modal');
+      modal.className = 'modal master-modal';
+      const render = (term = '') => {
+        const q = term.trim().toLowerCase();
+        const rows = items.filter((p) => !q || [p.sku, p.name, p.barcode].some((v) => String(v || '').toLowerCase().includes(q)));
+        modal.querySelector('[data-public-rows]').innerHTML = rows.map((p) => `<tr><td>${p.image_url ? `<img class="product-photo" src="${escapeHtml(p.image_url)}" alt="">` : '<div class="product-photo-placeholder">▧</div>'}</td><td>${escapeHtml(p.sku)}</td><td class="primary-cell">${escapeHtml(p.name)}</td><td>${escapeHtml(p.barcode || '—')}</td><td><button class="btn btn-primary" data-public-pick="${escapeHtml(p.sku)}">Pilih</button></td></tr>`).join('') || '<tr><td colspan="5">Tidak ada product.</td></tr>';
+      };
+      modal.innerHTML = `<div class="modal-head"><h2>Product umum</h2><button class="close-button" data-action="close-modal" aria-label="Tutup">×</button></div><div style="padding:16px"><input type="search" data-public-search placeholder="Cari kode, nama, atau barcode" style="width:100%;margin-bottom:12px"><div class="table-wrap" style="max-height:60vh;overflow:auto"><table><thead><tr><th>Foto</th><th>Kode</th><th>Nama product</th><th>Barcode</th><th></th></tr></thead><tbody data-public-rows></tbody></table></div></div>`;
+      render();
+      modal.querySelector('[data-public-search]').addEventListener('input', (e) => render(e.target.value));
+      modal.addEventListener('click', async (e) => {
+        const pick = e.target.closest('[data-public-pick]');
+        if (!pick) return;
+        const item = items.find((p) => String(p.sku) === pick.dataset.publicPick);
+        try {
+          if (!state.suppliers.length) state.suppliers = await api('/api/suppliers');
+          await openResourceModal('products', { name: item.name, image_url: item.image_url });
+        } catch (error) { notify(error.message, true); }
+      }, { once: true });
       document.getElementById('modal-backdrop').classList.add('open');
     }
 
@@ -1117,6 +1141,7 @@
         return;
       }
       if (action === 'new-user') { try { await openUserModal(); } catch (error) { notify(error.message, true); } }
+      if (action === 'add-public-product') { try { await openPublicProductModal(); } catch (error) { notify(error.message, true); } }
       if (action === 'new-resource') { const resource = state.masterTab; try { if (resource === 'products' && !state.suppliers.length) state.suppliers = await api('/api/suppliers'); await openResourceModal(resource); } catch (error) { notify(error.message, true); } }
       if (action === 'edit') { const resource = button.dataset.resource; try { if (resource === 'products' && !state.suppliers.length) state.suppliers = await api('/api/suppliers'); await openResourceModal(resource, state[resource].find((row) => String(row.id) === button.dataset.id)); } catch (error) { notify(error.message, true); } }
       if (action === 'delete') { if (!confirm(`Hapus data ${resourceLabels[button.dataset.resource].toLowerCase()} ini?`)) return; try { await api(`/api/${button.dataset.resource}/${button.dataset.id}`, { method: 'DELETE' }); notify('Data berhasil dihapus.'); await loadPage(); } catch (error) { notify(error.message, true); } }

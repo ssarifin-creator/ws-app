@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="any" href="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo">
+  <link rel="shortcut icon" type="image/png" href="/favicon.ico?v=wisdom-sun-logo">
+  <title>Pembayaran Kartu Kredit - Workspace WS</title>
+  <style>
+    :root {
+      --ink: #1c2924;
+      --muted: #78827d;
+      --line: #e6e9e5;
+      --paper: #f5f6f2;
+      --green: #245c49;
+      --green-dark: #183c32;
+      --green-soft: #e7f1eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px 16px;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      background: radial-gradient(circle at 20% 20%, #e1eee5, transparent 38%), var(--paper);
+      font-family: "DM Sans", "Segoe UI", Arial, sans-serif;
+      font-size: 14px;
+    }
+    .card {
+      width: min(520px, 100%);
+      padding: 34px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 16px 38px rgba(24, 45, 36, .12);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand img { width: 64px; height: 64px; border-radius: 10px; object-fit: contain; background: #f7f3e8; }
+    .brand span { color: var(--green-dark); font-size: 22px; font-weight: 800; }
+    h1 { margin: 30px 0 8px; font-size: 30px; font-weight: 700; line-height: 1.2; }
+    .sub { margin: 0 0 20px; color: var(--muted); font-size: 17px; line-height: 1.45; }
+    .summary { margin-bottom: 24px; padding: 14px 16px; border-radius: 8px; background: var(--green-soft); color: var(--green-dark); line-height: 1.6; }
+    .summary .row { display: flex; justify-content: space-between; gap: 12px; }
+    .summary .grand { margin-top: 6px; padding-top: 8px; border-top: 1px solid #c9ddd0; font-size: 18px; font-weight: 700; }
+    .error { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #f0d7d0; border-radius: 5px; color: #a83e31; background: #fff8f6; font-size: 12px; line-height: 1.5; }
+    .error:empty { display: none; }
+    .secure { margin: 0 0 16px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+    button {
+      width: 100%;
+      padding: 14px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--green);
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: var(--green-dark); }
+    button:disabled { opacity: .6; cursor: wait; }
+    .back { display: block; margin-top: 16px; color: var(--green); font-weight: 700; text-align: center; }
+    @media (max-width: 480px) { .card { padding: 25px 21px; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <img src="/Image/wisdom-sun-logo.png" alt="Wisdom Sun">
+      <span>WS APLIKASI</span>
+    </div>
+    <h1>Pembayaran Kartu Kredit</h1>
+    <p class="sub">Selesaikan pembayaran langganan aplikasi dengan kartu kredit.</p>
+    <div class="summary" id="summary" hidden></div>
+    <p class="secure">Anda akan diarahkan ke halaman pembayaran aman Midtrans untuk memasukkan data kartu. Data kartu tidak melewati server kami.</p>
+    <p class="error" id="error" role="alert"></p>
+    <button type="button" id="pay">Bayar dengan kartu kredit</button>
+    <a class="back" href="/pendaftaran/">← Kembali ke pendaftaran</a>
+  </main>
+  <script>
+    (function () {
+      const error = document.getElementById('error');
+      const summary = document.getElementById('summary');
+      const pay = document.getElementById('pay');
+      const rupiah = (n) => 'Rp ' + Number(n).toLocaleString('id-ID');
+      let order = null;
+      try { order = JSON.parse(sessionStorage.getItem('ws_pendaftaran')); } catch (e) { order = null; }
+      if (!order) {
+        window.location.replace('/pendaftaran/');
+        return;
+      }
+      const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      summary.innerHTML = '<div class="row"><span>Nama</span><span>' + esc(order.nama) + '</span></div>'
+        + '<div class="row"><span>Jenis</span><span>' + esc(order.paket) + '</span></div>'
+        + '<div class="row"><span>Aplikasi</span><span>' + esc(order.apps.join(', ')) + '</span></div>'
+        + '<div class="row grand"><span>Total per bulan</span><span>' + rupiah(order.total) + '</span></div>';
+      summary.hidden = false;
+
+      if (order.total <= 0) {
+        error.textContent = 'Total pembayaran Rp 0 (Trial), tidak ada tagihan yang perlu dibayar.';
+        pay.disabled = true;
+        return;
+      }
+
+      pay.addEventListener('click', async () => {
+        error.textContent = '';
+        pay.disabled = true;
+        try {
+          const response = await fetch('/api/pembayaran/midtrans', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nama: order.nama, email: order.email, telp: order.telp, apps: order.apps })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.redirectUrl) throw new Error(result.error || 'Pembayaran gagal dimulai.');
+          window.location.href = result.redirectUrl;
+        } catch (err) {
+          error.textContent = err.message;
+          pay.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

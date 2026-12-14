@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" href="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo">
+  <title>Tentang - Workspace WS</title>
+  <style>
+    :root { color-scheme: light; --ink:#1c2924; --muted:#78827d; --line:#e6e9e5; --paper:#f5f6f2; --green:#245c49; --green-dark:#183c32; --green-soft:#e7f1eb; }
+    * { box-sizing:border-box; }
+    body { min-height:100vh; margin:0; color:var(--ink); background:var(--paper); font-family:"Segoe UI",Arial,sans-serif; font-size:13px; }
+    .page { width:min(920px,calc(100% - 32px)); margin:0 auto; padding:28px 0 40px; }
+    .back { display:inline-block; margin-bottom:16px; color:var(--green); font-weight:700; text-decoration:none; }
+    .panel { border:1px solid var(--line); border-radius:7px; background:#fff; }
+    .about-panel { max-width:920px; padding:24px; }
+    .about-brand { display:flex; align-items:center; gap:16px; padding-bottom:20px; border-bottom:1px solid var(--line); }
+    .about-brand img { width:64px; height:64px; border-radius:8px; object-fit:contain; background:#f7f3e8; }
+    .about-eyebrow { color:var(--green); font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; }
+    .about-brand h2 { margin:4px 0; color:var(--green-dark); font-size:21px; }
+    .about-brand p { margin:0; color:var(--muted); line-height:1.6; }
+    .about-developer { display:flex; align-items:center; gap:14px; margin-top:20px; padding:14px; border:1px solid var(--line); border-radius:8px; }
+    .about-developer-photo { width:76px; height:76px; border:2px solid #e3ebe5; border-radius:50%; object-fit:cover; }
+    .about-developer h3 { margin:4px 0 0; color:var(--green-dark); font-size:14px; }
+    .about-resume { display:grid; gap:24px; margin-top:24px; }
+    .about-resume-section > h3 { margin:0; color:var(--green-dark); font-size:16px; }
+    .about-education-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin-top:12px; }
+    .about-resume-card { padding:15px; border:1px solid var(--line); border-radius:8px; }
+    .about-resume-card h4 { margin:6px 0 3px; font-size:13px; }
+    .about-resume-card p,.about-experience-company { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+    .about-experience-list { display:grid; gap:12px; margin-top:12px; }
+    .about-experience { padding:16px; border:1px solid var(--line); border-radius:8px; }
+    .about-experience-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+    .about-experience-heading h4 { margin:0; font-size:13px; }
+    .about-experience-heading span { color:var(--green); font-size:11px; font-weight:700; }
+    .about-experience ul { display:grid; gap:6px; margin:11px 0 0; padding-left:19px; color:#53625a; font-size:12px; line-height:1.6; }
+    .about-features { margin-top:20px; }
+    .about-features h3,.about-tenant-note h3 { margin:0; color:var(--green-dark); font-size:14px; }
+    .about-features ul { display:grid; gap:8px; margin:12px 0 0; padding-left:20px; color:#53625a; line-height:1.6; }
+    .about-tenant-note { margin-top:22px; padding:14px; border:1px solid #dfe9e1; border-radius:7px; background:#f7faf7; }
+    .about-tenant-note p { margin:5px 0 0; color:var(--muted); line-height:1.6; }
+    @media (max-width:650px) {
+      .page { width:min(100% - 24px,920px); padding:16px 0 24px; }
+      .about-panel { padding:18px; }
+      .about-brand { align-items:flex-start; }
+      .about-education-list { grid-template-columns:1fr; }
+      .about-experience-heading { align-items:flex-start; flex-direction:column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <a class="back" href="/">← Kembali ke halaman utama</a>
+    <section class="panel about-panel" aria-labelledby="about-heading">
+      <div class="about-brand">
+        <img src="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo" alt="Wisdom Sun">
+        <div>
+          <span class="about-eyebrow">Point of Sale</span>
+          <h2 id="about-heading">WS POS</h2>
+          <p>Sistem kasir untuk membantu mengelola operasional toko grosir.</p>
+        </div>
+      </div>
+      <section class="about-developer" aria-labelledby="about-developer-heading">
+        <img class="about-developer-photo" src="/tentang/foto_ss.jpeg" alt="Foto pengembang aplikasi WS POS">
+        <div><span class="about-eyebrow">Pengembang</span><h3 id="about-developer-heading">SYAMSUL ARIFIN</h3></div>
+      </section>
+      <div class="about-resume">
+        <section class="about-resume-section" aria-labelledby="about-education-heading">
+          <h3 id="about-education-heading">Pendidikan</h3>
+          <div class="about-education-list">
+            <article class="about-resume-card"><span class="about-eyebrow">Sarjana</span><h4>S1 - Sistem Informasi</h4><p>Universitas Budi Luhur, Jakarta</p></article>
+            <article class="about-resume-card"><span class="about-eyebrow">Akuntansi</span><h4>SMEA Ma'arif NU</h4><p>Tonjong-Brebes</p></article>
+          </div>
+        </section>
+        <section class="about-resume-section" aria-labelledby="about-experience-heading">
+          <h3 id="about-experience-heading">Pengalaman kerja</h3>
+          <div class="about-experience-list">
+            <article class="about-experience">
+              <div class="about-experience-heading"><h4>Technical Support</h4><span>Jul 2018 - Okt 2026</span></div>
+              <p class="about-experience-company">PT. Loket Pintar Indonesia, Alam Sutra</p>
+              <ul><li>Mengembangkan aplikasi backend untuk rekonsiliasi dengan management pricing, biller switching, rekonsiliasi report, incentive, fee subdist, dan adhoc report.</li><li>Membangun team Helpdesk untuk mendukung team sales dan customer.</li><li>Membangun team implementasi ERP Odoo, aplikasi retail, dan aplikasi SFA.</li></ul>
+            </article>
+            <article class="about-experience">
+              <div class="about-experience-heading"><h4>Sales Supervisor</h4><span>Mei 2015 - Jun 2018</span></div>
+              <p class="about-experience-company">PT. Loket Pintar Indonesia, Alam Sutra</p>
+              <ul><li>Menangani area Jakarta Barat dan Jakarta Pusat dengan sekitar 500 toko.</li><li>Bertanggung jawab atas transaksi produk PPOB.</li><li>Membawahi 2 salesman dengan transaksi 3 besar se-Jakarta.</li></ul>
+            </article>
+            <article class="about-experience">
+              <div class="about-experience-heading"><h4>IT Senior Supervisor</h4><span>Jan 2010 - Apr 2015</span></div>
+              <p class="about-experience-company">PT. Mayora Tbk, Jakarta</p>
+              <ul><li>Membuat aplikasi support ticketing dengan PHP-MySQL.</li><li>Membuat aplikasi operasional dengan Delphi-Oracle.</li></ul>
+            </article>
+            <article class="about-experience">
+              <div class="about-experience-heading"><h4>IT Supervisor</h4><span>Feb 2004 - Des 2010</span></div>
+              <p class="about-experience-company">PT. Jaba Garmindo, Jakarta</p>
+              <ul><li>Membuat aplikasi purchase dan accounting dengan Clipper.</li><li>Mengelola infrastruktur IT.</li></ul>
+            </article>
+            <article class="about-experience">
+              <div class="about-experience-heading"><h4>Staff EDP dan Logistik</h4><span>Mar 2003 - Jan 2004</span></div>
+              <p class="about-experience-company">Mall Metropolitan, Bekasi</p>
+              <ul><li>Menerima barang pesanan dari purchase.</li><li>Maintenance aplikasi accounting dengan Clipper.</li></ul>
+            </article>
+          </div>
+        </section>
+      </div>
+      <section class="about-features">
+        <h3>Fitur utama</h3>
+        <ul><li>Kelola produk, stok, supplier, dan customer.</li><li>Catat purchase order, penerimaan barang, penjualan, dan retur.</li><li>Pantau ringkasan aktivitas dan laporan toko.</li></ul>
+      </section>
+      <section class="about-tenant-note">
+        <h3>Data per grosir</h3>
+        <p>Data master dan transaksi dipisahkan berdasarkan grosir dari akun yang sedang masuk.</p>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

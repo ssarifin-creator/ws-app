@@ -393,6 +393,7 @@ async function ensureDatabase() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     ALTER TABLE products ADD COLUMN IF NOT EXISTS image_url TEXT;
+    ALTER TABLE products ADD COLUMN IF NOT EXISTS used_last DATE NOT NULL DEFAULT CURRENT_DATE;
     CREATE SEQUENCE IF NOT EXISTS purchase_order_seq;
     CREATE TABLE IF NOT EXISTS purchase_orders (
       id SERIAL PRIMARY KEY,
@@ -759,6 +760,107 @@ app.get('/api/session', (req, res) => {
   res.json({ authenticated: true, user: { id: session.id, email: session.email } });
 });
 
+const TRIAL_DAYS = 7;
+const registrationApps = {
+  'WS POS': 'pos',
+  'WS Distribusi': 'dist',
+  'WS Accounting': 'acc',
+  'WS Pajak': 'pajak'
+};
+let registrationColumnsReady = false;
+
+async function ensureRegistrationColumns() {
+  if (registrationColumnsReady) return;
+  for (const schema of ['ws_pos', 'ws_dist', 'ws_acc', 'ws_pajak']) {
+    await pool.query(`ALTER TABLE ${schema}.users ADD COLUMN IF NOT EXISTS status_trial TEXT NOT NULL DEFAULT 'berlangganan' CHECK (status_trial IN ('trial','berlangganan'))`);
+    await pool.query(`ALTER TABLE ${schema}.users ADD COLUMN IF NOT EXISTS tanggal_trial DATE`);
+  }
+  registrationColumnsReady = true;
+}
+
+app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, res) => {
+  const body = req.body || {};
+  const { email, password } = validateUserCredentials(body);
+  const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+  const nama = text(body.nama, 200);
+  const telp = text(body.telp, 30);
+  const alamat = text(body.alamat, 500);
+  if (!nama || !alamat || !/^\+?[0-9\s-]{8,16}$/.test(telp)) {
+    return res.status(400).json({ error: 'Nama, nomor telepon, dan alamat wajib diisi dengan benar.' });
+  }
+  const isTrial = body.paket === 'Trial';
+  if (!isTrial && body.paket !== 'Berlangganan') {
+    return res.status(400).json({ error: 'Jenis pendaftaran tidak valid.' });
+  }
+  const requested = Array.isArray(body.aplikasi) ? body.aplikasi : [];
+  const targets = isTrial
+    ? Object.values(registrationApps)
+    : [...new Set(requested.map((name) => registrationApps[name]).filter(Boolean))];
+  if (!targets.length) {
+    return res.status(400).json({ error: 'Pilih minimal satu aplikasi yang memiliki akun pengguna.' });
+  }
+
+  await ensureDatabase();
+  await ensureRegistrationColumns();
+  const passwordHash = await bcrypt.hash(password, 12);
+  const status = isTrial ? 'trial' : 'berlangganan';
+  const trialDate = isTrial ? new Date().toISOString().slice(0, 10) : null;
+  const client = await pool.connect();
+  let posAccount = null;
+  try {
+    await client.query('BEGIN');
+    if (targets.includes('pos')) {
+      const { rows } = await client.query(
+        'INSERT INTO ws_pos.grosir (nama_grosir, no_telp, alamat, owner) VALUES ($1, $2, $3, $1) RETURNING grosir_id',
+        [nama, telp, alamat]
+      );
+      const posUser = await client.query(
+        'INSERT INTO ws_pos.users (email, password_hash, grosir_id, status_trial, tanggal_trial) VALUES ($1, $2, $3, $4, $5) RETURNING id, email',
+        [email, passwordHash, rows[0].grosir_id, status, trialDate]
+      );
+      posAccount = posUser.rows[0];
+    }
+    if (targets.includes('dist')) {
+      const { rows } = await client.query(
+        'INSERT INTO ws_dist.distributor (nama_dist, alamat, owner, no_telp) VALUES ($1, $2, $1, $3) RETURNING dist_id',
+        [nama, alamat, telp]
+      );
+      await client.query(
+        'INSERT INTO ws_dist.users (id, email, password_hash, dist_id, status_trial, tanggal_trial) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)',
+        [email, passwordHash, rows[0].dist_id, status, trialDate]
+      );
+    }
+    for (const [key, schema] of [['acc', 'ws_acc'], ['pajak', 'ws_pajak']]) {
+      if (!targets.includes(key)) continue;
+      await client.query(
+        `INSERT INTO ${schema}.users (id, email, password_hash, status_trial, tanggal_trial) VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
+        [email, passwordHash, status, trialDate]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') {
+      return res.status(409).json({ error: 'Email sudah terdaftar pada salah satu aplikasi.' });
+    }
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  let verificationSent = false;
+  if (posAccount) {
+    try {
+      await sendEmailVerification(posAccount);
+      verificationSent = true;
+    } catch (error) {
+      console.error('Email verifikasi pendaftaran gagal dikirim:', error.message);
+    }
+  }
+
+  res.status(201).json({ status, trialDays: isTrial ? TRIAL_DAYS : null, applications: targets, verificationSent });
+}));
+
 app.post('/api/register', limitRegistrationAttempts, asyncRoute(async (req, res) => {
   const { email, password } = validateUserCredentials(req.body);
   const profile = validateGrosirProfile(req.body && req.body.grosir);
@@ -784,12 +886,15 @@ app.post('/api/login', asyncRoute(async (req, res) => {
 
   await ensureDatabase();
   const { rows } = await pool.query(
-    'SELECT id, email, password_hash, grosir_id, email_verified_at FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
+    "SELECT id, email, password_hash, grosir_id, email_verified_at, (status_trial = 'trial' AND CURRENT_DATE >= tanggal_trial + 7) AS trial_expired FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
     [email]
   );
   const user = rows[0];
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'Email atau password salah.' });
+  }
+  if (user.trial_expired) {
+    return res.status(403).json({ error: 'Masa trial 7 hari telah berakhir. Silakan berlangganan untuk melanjutkan.' });
   }
   if (!user.email_verified_at) {
     return res.status(403).json({ error: 'Email belum diverifikasi. Masukkan email dan password, lalu pilih "Kirim tautan verifikasi".' });
@@ -988,6 +1093,12 @@ app.post('/api/donations/outlook-draft', asyncRoute(async (req, res) => {
 
   donationDraftOpenedAt.set(req.user.id, now);
   res.json({ draftOpened: true });
+}));
+
+app.get('/api/public-products', asyncRoute(async (req, res) => {
+  await ensureDatabase();
+  const { rows } = await pool.query('SELECT sku, name, barcode, image_url FROM public.product ORDER BY name');
+  res.json(rows);
 }));
 
 for (const [resourceName, resource] of Object.entries(resources)) {
@@ -1365,7 +1476,7 @@ app.post('/api/returns', asyncRoute(async (req, res) => {
         if (quantityToRestore === 0) break;
       }
       const { rowCount } = await client.query(
-        'UPDATE products SET stock = stock + $1 WHERE id = $2 AND grosir_id = $3 AND stock <= 2147483647 - $1',
+        'UPDATE products SET stock = stock + $1, used_last = CURRENT_DATE WHERE id = $2 AND grosir_id = $3 AND stock <= 2147483647 - $1',
         [item.quantity, item.product_id, grosirId]
       );
       if (!rowCount) throw Object.assign(new Error(`Stok ${item.product_name} akan melebihi batas maksimum.`), { status: 409 });
@@ -1630,7 +1741,7 @@ app.post('/api/purchase-orders/:id/receive', asyncRoute(async (req, res) => {
       );
       if (receivedQuantity > 0) {
         const { rowCount } = await client.query(
-          'UPDATE products SET stock = stock + $1, cost = $2 WHERE id = $3 AND grosir_id = $4 AND stock <= 2147483647 - $1',
+          'UPDATE products SET stock = stock + $1, cost = $2, used_last = CURRENT_DATE WHERE id = $3 AND grosir_id = $4 AND stock <= 2147483647 - $1',
           [receivedQuantity, item.unit_cost, item.product_id, grosirId]
         );
         if (!rowCount) throw Object.assign(new Error(`Stok ${item.product_name} akan melebihi batas maksimum.`), { status: 409 });
@@ -1774,7 +1885,7 @@ app.post('/api/sales', asyncRoute(async (req, res) => {
           [grosirId, saleItemRows[0].id, allocation.purchaseOrderItemId, allocation.quantity]
         );
       }
-      await client.query('UPDATE products SET stock = stock - $1 WHERE id = $2 AND grosir_id = $3', [item.quantity, item.product.id, grosirId]);
+      await client.query('UPDATE products SET stock = stock - $1, used_last = CURRENT_DATE WHERE id = $2 AND grosir_id = $3', [item.quantity, item.product.id, grosirId]);
     }
     await client.query('COMMIT');
     res.status(201).json(sale);

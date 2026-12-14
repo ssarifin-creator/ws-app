@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/png" sizes="any" href="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo">
+  <link rel="shortcut icon" type="image/png" href="/favicon.ico?v=wisdom-sun-logo">
+  <title>Pendaftaran - Workspace WS</title>
+  <style>
+    :root {
+      --ink: #1c2924;
+      --muted: #78827d;
+      --line: #e6e9e5;
+      --paper: #f5f6f2;
+      --green: #245c49;
+      --green-dark: #183c32;
+      --green-soft: #e7f1eb;
+      --red: #b3261e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 24px 16px;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      background: radial-gradient(circle at 20% 20%, #e1eee5, transparent 38%), var(--paper);
+      font-family: "DM Sans", "Segoe UI", Arial, sans-serif;
+      font-size: 14px;
+    }
+    .card {
+      width: min(560px, 100%);
+      padding: 34px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #fff;
+      box-shadow: 0 16px 38px rgba(24, 45, 36, .12);
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .brand img { width: 64px; height: 64px; border-radius: 10px; object-fit: contain; background: #f7f3e8; }
+    .brand span { color: var(--green-dark); font-size: 22px; font-weight: 800; }
+    h1 { margin: 30px 0 8px; color: var(--ink); font-size: 30px; font-weight: 700; line-height: 1.2; }
+    .sub { margin: 0 0 12px; color: var(--muted); font-size: 17px; line-height: 1.45; }
+    .note { margin: 0 0 24px; color: var(--muted); font-size: 15px; line-height: 1.5; }
+    label, legend { display: block; margin-bottom: 8px; color: #5d6963; font-size: 14px; font-weight: 700; }
+    .field { margin-bottom: 20px; }
+    input[type=text], input[type=tel], input[type=email], input[type=password], textarea {
+      width: 100%;
+      padding: 14px 16px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font: inherit;
+      font-size: 15px;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    input:focus, textarea:focus { outline: 2px solid var(--green-soft); border-color: var(--green); }
+    fieldset { margin: 0 0 20px; padding: 0; border: 0; }
+    .apps { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .app {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--ink);
+      font-weight: 400;
+      cursor: pointer;
+    }
+    .app:has(input:checked) { background: var(--green-soft); border-color: var(--green); }
+    .app small { margin-left: auto; color: var(--green); font-weight: 700; white-space: nowrap; }
+    .total { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; padding: 14px 16px; border-radius: 8px; background: var(--green-soft); color: var(--green-dark); font-weight: 700; }
+    .total strong { font-size: 20px; }
+    .accounts { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+    .accounts[hidden] { display: none; }
+    .accounts div { display: flex; justify-content: space-between; padding: 11px 14px; }
+    .accounts div + div { border-top: 1px solid var(--line); }
+    .accounts span { color: var(--muted); font-weight: 700; }
+    .accounts strong { letter-spacing: .5px; }
+    .error { margin: 0 0 14px; padding: 10px 12px; border: 1px solid #f0d7d0; border-radius: 5px; color: #a83e31; background: #fff8f6; font-size: 12px; line-height: 1.5; }
+    .error:empty { display: none; }
+    .success { margin: 0 0 16px; padding: 10px 12px; border: 1px solid #cfe2d3; border-radius: 5px; background: #f3faf4; color: var(--green-dark); font-size: 12px; line-height: 1.5; }
+    .success[hidden] { display: none; }
+    button {
+      width: 100%;
+      padding: 14px;
+      border: 0;
+      border-radius: 8px;
+      background: var(--green);
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button:hover { background: var(--green-dark); }
+    @media (max-width: 480px) { .apps { grid-template-columns: 1fr; } .card { padding: 25px 21px; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand">
+      <img src="/Image/wisdom-sun-logo.png" alt="Wisdom Sun">
+      <span>WS APLIKASI</span>
+    </div>
+    <h1>Daftar Aplikasi</h1>
+    <p class="sub">Daftarkan data diri dan akun Anda untuk mulai menggunakan aplikasi Workspace WS.</p>
+    <p class="note">Pilih satu atau lebih aplikasi yang akan digunakan.</p>
+    <div class="success" id="success" hidden>Pendaftaran berhasil dicatat.</div>
+    <form id="register-form" novalidate>
+      <div class="field">
+        <label for="nama">Nama</label>
+        <input type="text" id="nama" name="nama" autocomplete="name" required>
+      </div>
+      <div class="field">
+        <label for="telp">No. telepon</label>
+        <input type="tel" id="telp" name="telp" autocomplete="tel" inputmode="tel" required>
+      </div>
+      <div class="field">
+        <label for="alamat">Alamat</label>
+        <textarea id="alamat" name="alamat" autocomplete="street-address" required></textarea>
+      </div>
+      <div class="field">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" autocomplete="email" required>
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" required>
+      </div>
+      <fieldset>
+        <legend>Jenis pendaftaran</legend>
+        <div class="apps">
+          <label class="app"><input type="radio" name="paket" value="Trial" checked> Trial</label>
+          <label class="app"><input type="radio" name="paket" value="Berlangganan"> Berlangganan</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Pilihan aplikasi (pilih satu atau lebih)</legend>
+        <div class="apps">
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS POS" data-price="150000"> <span class="app-name">1. WS POS</span> <small>Rp 150.000</small></label>
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS Distribusi" data-price="300000"> <span class="app-name">2. WS Distribusi</span> <small>Rp 300.000</small></label>
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS Accounting" data-price="150000"> <span class="app-name">3. WS Accounting</span> <small>Rp 150.000</small></label>
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS Pajak" data-price="100000"> <span class="app-name">4. WS Pajak</span> <small>Rp 100.000</small></label>
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS HR" data-price="200000"> <span class="app-name">5. WS HR</span> <small>Rp 200.000</small></label>
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS PPOB" data-price="0" checked> <span class="app-name">WS PPOB</span> <small>Free</small></label>
+          <label class="app"><input type="checkbox" name="aplikasi" value="WS Game" data-price="0" checked> <span class="app-name">WS Game</span> <small>Free</small></label>
+        </div>
+      </fieldset>
+      <div class="total"><span>Total pembayaran per bulan</span><strong id="total">Rp 0</strong></div>
+      <fieldset>
+        <legend>Metode pembayaran</legend>
+        <div class="apps">
+          <label class="app"><input type="radio" name="pembayaran" value="Kartu kredit" checked> Kartu kredit</label>
+          <label class="app"><input type="radio" name="pembayaran" value="QRIS"> QRIS</label>
+          <label class="app"><input type="radio" name="pembayaran" value="Transfer bank"> Transfer bank</label>
+        </div>
+        <div class="accounts" id="accounts" hidden>
+          <div><span>BRI</span><strong>213501015773506</strong></div>
+          <div><span>BCA</span><strong>6320677767</strong></div>
+          <div><span>HIBANK</span><strong>610109081</strong></div>
+        </div>
+      </fieldset>
+      <p class="error" id="error" role="alert"></p>
+      <button type="submit">Daftar</button>
+    </form>
+  </main>
+  <script>
+    (function () {
+      const form = document.getElementById('register-form');
+      const error = document.getElementById('error');
+      const success = document.getElementById('success');
+      const totalEl = document.getElementById('total');
+      const rupiah = (n) => 'Rp ' + n.toLocaleString('id-ID');
+      const checkedApps = () => Array.from(form.querySelectorAll('input[name="aplikasi"]:checked'));
+      const total = () => form.querySelector('input[name="paket"]:checked').value === 'Trial'
+        ? 0
+        : checkedApps().reduce((sum, input) => sum + Number(input.dataset.price || 0), 0);
+      const updateTotal = () => {
+        totalEl.textContent = rupiah(total());
+        document.getElementById('accounts').hidden = form.querySelector('input[name="pembayaran"]:checked').value !== 'Transfer bank';
+      };
+      form.addEventListener('change', updateTotal);
+      form.addEventListener('reset', () => setTimeout(updateTotal));
+      updateTotal();
+      form.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        success.hidden = true;
+        const data = new FormData(form);
+        const apps = data.getAll('aplikasi');
+        const value = (key) => String(data.get(key) || '').trim();
+        let message = '';
+        if (!value('nama')) message = 'Nama wajib diisi.';
+        else if (!/^\+?[0-9\s-]{8,16}$/.test(value('telp'))) message = 'Masukkan nomor telepon yang valid.';
+        else if (!value('alamat')) message = 'Alamat wajib diisi.';
+        else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value('email'))) message = 'Masukkan alamat email yang valid.';
+        else if (value('password').length < 8) message = 'Password minimal 8 karakter.';
+        else if (!apps.length) message = 'Pilih minimal satu aplikasi.';
+        error.textContent = message;
+        if (message) return;
+
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        try {
+          const response = await fetch('/api/pendaftaran', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              nama: value('nama'),
+              telp: value('telp'),
+              alamat: value('alamat'),
+              email: value('email'),
+              password: String(data.get('password') || ''),
+              paket: value('paket'),
+              aplikasi: apps
+            })
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(result.error || 'Pendaftaran gagal disimpan.');
+
+          if (value('paket') === 'Berlangganan' && value('pembayaran') === 'Kartu kredit' && total() > 0) {
+            sessionStorage.setItem('ws_pendaftaran', JSON.stringify({ nama: value('nama'), email: value('email'), telp: value('telp'), paket: value('paket'), apps: apps, total: total() }));
+            window.location.href = '/pendaftaran/kartu-kredit.html';
+            return;
+          }
+          const trialNote = result.status === 'trial' ? ' Masa trial ' + result.trialDays + ' hari dimulai hari ini.' : '';
+          const verifyNote = result.applications.includes('pos')
+            ? (result.verificationSent ? ' Tautan verifikasi email telah dikirim.' : ' Email WS POS belum terverifikasi; verifikasi dari halaman login WS POS.')
+            : '';
+          success.textContent = 'Pendaftaran ' + value('paket') + ' berhasil disimpan.' + trialNote + verifyNote + ' Total per bulan: ' + rupiah(total()) + ' (' + value('pembayaran') + ').';
+          success.hidden = false;
+          form.reset();
+        } catch (err) {
+          error.textContent = err.message;
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
