@@ -48,11 +48,12 @@ const SESSION_COOKIE = 'ws_pos_session';
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const REGISTRATION_WINDOW_MS = 15 * 60 * 1000;
 const REGISTRATION_LIMIT = 5;
-const EMAIL_VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const sessionSecret = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const sessions = new Map();
 const registrationAttempts = new Map();
+const passwordResetAttempts = new Map();
+const passwordResetVersions = new Map();
 let smtpTransporter;
 if (process.env.SESSION_SECRET && Buffer.byteLength(sessionSecret, 'utf8') < 32) {
   throw new Error('SESSION_SECRET harus memiliki panjang minimal 32 byte.');
@@ -182,77 +183,6 @@ async function insertGrosirAndOwnerAccount(email, password, profile) {
   }
 }
 
-function getSmtpTransporter() {
-  const host = process.env.SMTP_HOST;
-  const port = Number(process.env.SMTP_PORT);
-  const user = process.env.SMTP_USER;
-  const password = process.env.SMTP_PASS;
-  const from = process.env.SMTP_FROM;
-  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !user || !password || !from) {
-    const error = new Error('Email belum diverifikasi dan pengiriman email belum dikonfigurasi. Hubungi administrator.');
-    error.status = 503;
-    error.code = 'SMTP_NOT_CONFIGURED';
-    throw error;
-  }
-  if (!smtpTransporter) {
-    smtpTransporter = nodemailer.createTransport({
-      host,
-      port,
-      secure: process.env.SMTP_SECURE === 'true' || port === 465,
-      auth: { user, pass: password },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000
-    });
-  }
-  return { transporter: smtpTransporter, from };
-}
-
-async function sendEmailVerification(user) {
-  const { transporter, from } = getSmtpTransporter();
-  const token = crypto.randomBytes(32).toString('hex');
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const expiresAt = new Date(Date.now() + EMAIL_VERIFICATION_TOKEN_TTL_MS);
-  const { rowCount } = await pool.query(`
-    INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
-    VALUES ($1, $2, $3)
-    ON CONFLICT (user_id) DO UPDATE
-      SET token_hash = EXCLUDED.token_hash,
-          expires_at = EXCLUDED.expires_at,
-          created_at = NOW()
-      WHERE email_verification_tokens.created_at <= NOW() - INTERVAL '1 minute'
-    RETURNING user_id
-  `, [user.id, tokenHash, expiresAt]);
-  if (!rowCount) return false;
-
-  const verificationUrl = new URL('/', frontendOrigin);
-  verificationUrl.searchParams.set('verifyEmail', token);
-  try {
-    await transporter.sendMail({
-      from,
-      to: user.email,
-      subject: 'Verifikasi email WS POS',
-      text: `Klik tautan berikut untuk memverifikasi email dan mengaktifkan login WS POS:\n\n${verificationUrl.href}\n\nTautan berlaku selama 24 jam dan hanya dapat digunakan sekali.`,
-      html: `<p>Klik tautan berikut untuk memverifikasi email dan mengaktifkan login WS POS:</p><p><a href="${verificationUrl.href}">Verifikasi email</a></p><p>Tautan berlaku selama 24 jam dan hanya dapat digunakan sekali.</p>`
-    });
-  } catch (error) {
-    try {
-      await pool.query(
-        'DELETE FROM email_verification_tokens WHERE user_id = $1 AND token_hash = $2',
-        [user.id, tokenHash]
-      );
-    } catch (cleanupError) {
-      console.error('Token verifikasi gagal dibersihkan setelah email gagal dikirim:', cleanupError);
-    }
-    console.error('Email verifikasi gagal dikirim:', error);
-    const deliveryError = new Error('Tautan verifikasi gagal dikirim. Periksa konfigurasi SMTP lalu coba lagi.');
-    deliveryError.status = 503;
-    deliveryError.code = 'EMAIL_DELIVERY_FAILED';
-    throw deliveryError;
-  }
-  return true;
-}
-
 let databaseInitialized = false;
 let databaseInitialization;
 const resources = {
@@ -287,6 +217,7 @@ async function ensureDatabase() {
   if (!databaseInitialization) {
     databaseInitialization = (async () => {
       await pool.query(`
+    DROP SCHEMA IF EXISTS ws_pos CASCADE;
     CREATE SCHEMA IF NOT EXISTS ws_pos;
     DO $$
     DECLARE table_name TEXT;
@@ -294,7 +225,7 @@ async function ensureDatabase() {
       FOREACH table_name IN ARRAY ARRAY[
         'customers', 'products', 'purchase_order_items', 'purchase_orders',
         'sale_items', 'sale_return_items', 'sale_returns', 'sales',
-        'suppliers', 'users', 'visits', 'mst_grosir', 'grosir'
+        'suppliers', 'users', 'mst_grosir', 'grosir'
       ] LOOP
         IF EXISTS (
           SELECT 1 FROM pg_tables
@@ -365,20 +296,25 @@ async function ensureDatabase() {
     END $$;
     ALTER TABLE customers ALTER COLUMN grosir_id SET NOT NULL;
     CREATE INDEX IF NOT EXISTS customers_grosir_id_idx ON customers(grosir_id);
+    CREATE TABLE IF NOT EXISTS users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      email TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     ALTER TABLE users
       ADD COLUMN IF NOT EXISTS grosir_id INTEGER REFERENCES grosir(grosir_id) ON DELETE SET NULL;
     UPDATE users SET grosir_id = 1 WHERE grosir_id IS NULL;
     ALTER TABLE users ALTER COLUMN grosir_id SET NOT NULL;
     CREATE INDEX IF NOT EXISTS users_grosir_id_idx ON users(grosir_id);
-    ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TIMESTAMPTZ;
-    CREATE TABLE IF NOT EXISTS email_verification_tokens (
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS status_trial TEXT NOT NULL DEFAULT 'berlangganan' CHECK (status_trial IN ('trial','berlangganan'));
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS tanggal_trial DATE;
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
       user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       token_hash TEXT NOT NULL UNIQUE,
       expires_at TIMESTAMPTZ NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
-    CREATE INDEX IF NOT EXISTS email_verification_tokens_expires_at_idx
-      ON email_verification_tokens(expires_at);
     CREATE TABLE IF NOT EXISTS products (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       grosir_id INTEGER NOT NULL REFERENCES grosir(grosir_id),
@@ -418,6 +354,8 @@ async function ensureDatabase() {
       received_quantity INTEGER NOT NULL DEFAULT 0,
       qty_jual INTEGER NOT NULL DEFAULT 0
     );
+    ALTER TABLE purchase_order_items
+      ADD COLUMN IF NOT EXISTS purchase_order_id INTEGER REFERENCES purchase_orders(id) ON DELETE CASCADE;
     ALTER TABLE purchase_order_items
       ADD COLUMN IF NOT EXISTS received_quantity INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE purchase_order_items
@@ -511,6 +449,17 @@ async function ensureDatabase() {
       ON sale_item_purchase_order_allocations(sale_item_id)
       WHERE purchase_order_item_id IS NULL;
     CREATE SEQUENCE IF NOT EXISTS sale_return_seq;
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'ws_pos' AND table_name = 'sale_returns') THEN
+        BEGIN
+          DROP TABLE IF EXISTS ws_pos.sale_return_items CASCADE;
+          DROP TABLE IF EXISTS ws_pos.sale_returns CASCADE;
+        EXCEPTION WHEN OTHERS THEN
+          NULL;
+        END;
+      END IF;
+    END $$;
     CREATE TABLE IF NOT EXISTS sale_returns (
       id SERIAL PRIMARY KEY,
       grosir_id INTEGER NOT NULL REFERENCES grosir(grosir_id),
@@ -555,14 +504,6 @@ async function ensureDatabase() {
     ALTER TABLE sale_return_items ADD COLUMN IF NOT EXISTS grosir_id INTEGER REFERENCES grosir(grosir_id);
     UPDATE sale_return_items SET grosir_id = 1 WHERE grosir_id IS NULL;
     ALTER TABLE sale_return_items ALTER COLUMN grosir_id SET NOT NULL;
-    DO $$
-    BEGIN
-      IF to_regclass('ws_pos.visits') IS NOT NULL THEN
-        ALTER TABLE visits ADD COLUMN IF NOT EXISTS grosir_id INTEGER REFERENCES grosir(grosir_id);
-        UPDATE visits SET grosir_id = 1 WHERE grosir_id IS NULL;
-        ALTER TABLE visits ALTER COLUMN grosir_id SET NOT NULL;
-      END IF;
-    END $$;
     CREATE INDEX IF NOT EXISTS suppliers_grosir_id_idx ON suppliers(grosir_id);
     CREATE INDEX IF NOT EXISTS products_grosir_id_idx ON products(grosir_id);
     CREATE INDEX IF NOT EXISTS purchase_orders_grosir_id_idx ON purchase_orders(grosir_id);
@@ -571,12 +512,6 @@ async function ensureDatabase() {
     CREATE INDEX IF NOT EXISTS sale_items_grosir_id_idx ON sale_items(grosir_id);
     CREATE INDEX IF NOT EXISTS sale_returns_grosir_id_idx ON sale_returns(grosir_id);
     CREATE INDEX IF NOT EXISTS sale_return_items_grosir_id_idx ON sale_return_items(grosir_id);
-    DO $$
-    BEGIN
-      IF to_regclass('ws_pos.visits') IS NOT NULL THEN
-        CREATE INDEX IF NOT EXISTS visits_grosir_id_idx ON visits(grosir_id);
-      END IF;
-    END $$;
     CREATE UNIQUE INDEX IF NOT EXISTS suppliers_id_grosir_unique ON suppliers(id, grosir_id);
     CREATE UNIQUE INDEX IF NOT EXISTS customers_id_grosir_unique ON customers(id, grosir_id);
     CREATE UNIQUE INDEX IF NOT EXISTS products_id_grosir_unique ON products(id, grosir_id);
@@ -635,11 +570,6 @@ async function ensureDatabase() {
         ALTER TABLE sale_return_items ADD CONSTRAINT sale_return_items_sale_item_grosir_fkey
           FOREIGN KEY (sale_item_id, grosir_id) REFERENCES sale_items(id, grosir_id);
       END IF;
-      IF to_regclass('ws_pos.visits') IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'visits_customer_grosir_fkey' AND conrelid = 'ws_pos.visits'::regclass) THEN
-        ALTER TABLE visits ADD CONSTRAINT visits_customer_grosir_fkey
-          FOREIGN KEY (customer_id, grosir_id) REFERENCES customers(id, grosir_id);
-      END IF;
     END $$;
     CREATE INDEX IF NOT EXISTS sales_created_at_idx ON sales(created_at);
     CREATE INDEX IF NOT EXISTS sale_items_sale_id_idx ON sale_items(sale_id);
@@ -684,6 +614,35 @@ async function ensureDatabase() {
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+function limitPasswordReset(req, res, next) {
+  const now = Date.now();
+  for (const [ip, entry] of passwordResetAttempts) {
+    if (entry.expiresAt <= now) passwordResetAttempts.delete(ip);
+  }
+  const entry = passwordResetAttempts.get(req.ip) || { count: 0, expiresAt: now + 15 * 60 * 1000 };
+  entry.count += 1;
+  passwordResetAttempts.set(req.ip, entry);
+  if (entry.count > 10) return res.status(429).json({ error: 'Terlalu banyak percobaan. Coba lagi setelah 15 menit.' });
+  next();
+}
+
+function getResetMailTransporter() {
+  const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASS: pass, SMTP_FROM: from } = process.env;
+  const port = Number(process.env.SMTP_PORT);
+  if (!host || !user || !pass || !from || !Number.isInteger(port) || port < 1 || port > 65535) {
+    const error = new Error('Pengiriman email belum dikonfigurasi. Hubungi administrator.');
+    error.status = 503;
+    throw error;
+  }
+  if (!smtpTransporter) {
+    smtpTransporter = nodemailer.createTransport({
+      host, port, secure: process.env.SMTP_SECURE === 'true' || port === 465,
+      auth: { user, pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000
+    });
+  }
+  return { transporter: smtpTransporter, from };
 }
 
 function getSession(req) {
@@ -806,7 +765,6 @@ app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, r
   const status = isTrial ? 'trial' : 'berlangganan';
   const trialDate = isTrial ? new Date().toISOString().slice(0, 10) : null;
   const client = await pool.connect();
-  let posAccount = null;
   try {
     await client.query('BEGIN');
     if (targets.includes('pos')) {
@@ -814,20 +772,19 @@ app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, r
         'INSERT INTO ws_pos.grosir (nama_grosir, no_telp, alamat, owner) VALUES ($1, $2, $3, $1) RETURNING grosir_id',
         [nama, telp, alamat]
       );
-      const posUser = await client.query(
-        'INSERT INTO ws_pos.users (email, password_hash, grosir_id, status_trial, tanggal_trial) VALUES ($1, $2, $3, $4, $5) RETURNING id, email',
+      await client.query(
+        'INSERT INTO ws_pos.users (email, password_hash, grosir_id, status_trial, tanggal_trial) VALUES ($1, $2, $3, $4, $5)',
         [email, passwordHash, rows[0].grosir_id, status, trialDate]
       );
-      posAccount = posUser.rows[0];
     }
     if (targets.includes('dist')) {
       const { rows } = await client.query(
-        'INSERT INTO ws_dist.distributor (nama_dist, alamat, owner, no_telp) VALUES ($1, $2, $1, $3) RETURNING dist_id',
+        'INSERT INTO ws_dist.distributor (nama_dist, alamat, owner, no_telp) VALUES ($1, $2, $1, $3) RETURNING kode_dist',
         [nama, alamat, telp]
       );
       await client.query(
         'INSERT INTO ws_dist.users (id, email, password_hash, dist_id, status_trial, tanggal_trial) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)',
-        [email, passwordHash, rows[0].dist_id, status, trialDate]
+        [email, passwordHash, rows[0].kode_dist, status, trialDate]
       );
     }
     for (const [key, schema] of [['acc', 'ws_acc'], ['pajak', 'ws_pajak']]) {
@@ -848,33 +805,14 @@ app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, r
     client.release();
   }
 
-  let verificationSent = false;
-  if (posAccount) {
-    try {
-      await sendEmailVerification(posAccount);
-      verificationSent = true;
-    } catch (error) {
-      console.error('Email verifikasi pendaftaran gagal dikirim:', error.message);
-    }
-  }
-
-  res.status(201).json({ status, trialDays: isTrial ? TRIAL_DAYS : null, applications: targets, verificationSent });
+  res.status(201).json({ status, trialDays: isTrial ? TRIAL_DAYS : null, applications: targets });
 }));
 
 app.post('/api/register', limitRegistrationAttempts, asyncRoute(async (req, res) => {
   const { email, password } = validateUserCredentials(req.body);
   const profile = validateGrosirProfile(req.body && req.body.grosir);
-  getSmtpTransporter();
   const registration = await insertGrosirAndOwnerAccount(email, password, profile);
-  try {
-    await sendEmailVerification(registration.user);
-  } catch (error) {
-    if (error.code === 'EMAIL_DELIVERY_FAILED') {
-      error.message = `Akun berhasil dibuat, tetapi email verifikasi belum terkirim. ${error.message}`;
-    }
-    throw error;
-  }
-  res.status(201).json({ verificationRequired: true, email: registration.user.email });
+  res.status(201).json({ email: registration.user.email });
 }));
 
 app.post('/api/login', asyncRoute(async (req, res) => {
@@ -886,20 +824,17 @@ app.post('/api/login', asyncRoute(async (req, res) => {
 
   await ensureDatabase();
   const { rows } = await pool.query(
-    "SELECT id, email, password_hash, grosir_id, email_verified_at, (status_trial = 'trial' AND CURRENT_DATE >= tanggal_trial + 7) AS trial_expired FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
+    "SELECT id, email, password_hash, grosir_id, (status_trial = 'trial' AND CURRENT_DATE >= tanggal_trial + 7) AS trial_expired FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
     [email]
   );
   const user = rows[0];
+  const resetVersion = user ? passwordResetVersions.get(user.id) : undefined;
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'Email atau password salah.' });
   }
   if (user.trial_expired) {
     return res.status(403).json({ error: 'Masa trial 7 hari telah berakhir. Silakan berlangganan untuk melanjutkan.' });
   }
-  if (!user.email_verified_at) {
-    return res.status(403).json({ error: 'Email belum diverifikasi. Masukkan email dan password, lalu pilih "Kirim tautan verifikasi".' });
-  }
-
   if (user.grosir_id !== null) {
     const { rowCount } = await pool.query(
       'UPDATE grosir SET tgl_akses = NOW() WHERE grosir_id = $1',
@@ -907,67 +842,91 @@ app.post('/api/login', asyncRoute(async (req, res) => {
     );
     if (!rowCount) throw new Error('Profil grosir akun tidak ditemukan.');
   }
+  const current = await pool.query('SELECT password_hash FROM users WHERE id=$1', [user.id]);
+  if (!current.rows.length || current.rows[0].password_hash !== user.password_hash || passwordResetVersions.get(user.id) !== resetVersion) {
+    return res.status(401).json({ error: 'Email atau password salah.' });
+  }
   res.json(createSession(user, res));
 }));
 
-app.post('/api/email-verification/send', asyncRoute(async (req, res) => {
-  const { email: submittedEmail, password } = req.body || {};
-  const email = typeof submittedEmail === 'string' ? submittedEmail.trim().toLowerCase() : '';
-  if (!email || email.length > 254 || typeof password !== 'string' || Buffer.byteLength(password, 'utf8') > 72) {
-    return res.status(401).json({ error: 'Email atau password salah.' });
+app.post('/api/forgot-password', limitPasswordReset, asyncRoute(async (req, res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Alamat email tidak valid.' });
   }
-
+  const { transporter, from } = getResetMailTransporter();
   await ensureDatabase();
-  const { rows } = await pool.query(
-    'SELECT id, email, password_hash, email_verified_at FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1',
-    [email]
-  );
-  const user = rows[0];
-  if (!user || !(await bcrypt.compare(password, user.password_hash))) {
-    return res.status(401).json({ error: 'Email atau password salah.' });
+  const { rows } = await pool.query('SELECT id, email FROM users WHERE LOWER(email)=LOWER($1)', [email]);
+  if (rows.length) {
+    const token = crypto.randomBytes(32).toString('hex');
+    const hash = crypto.createHash('sha256').update(token).digest('hex');
+    const result = await pool.query(`
+      INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+      VALUES ($1, $2, NOW() + INTERVAL '1 hour')
+      ON CONFLICT (user_id) DO UPDATE SET token_hash=EXCLUDED.token_hash,
+        created_at=NOW(), expires_at=EXCLUDED.expires_at
+      WHERE password_reset_tokens.created_at <= NOW() - INTERVAL '1 minute'
+      RETURNING user_id
+    `, [rows[0].id, hash]);
+    if (result.rowCount) {
+      const url = new URL('/', frontendOrigin);
+      url.hash = `reset-password=${token}`;
+      try {
+        await transporter.sendMail({
+          from, to: rows[0].email, subject: 'Reset password WS POS',
+          text: `Untuk mengatur ulang password WS POS, buka tautan berikut:\n\n${url.href}\n\nTautan berlaku 1 jam dan hanya dapat digunakan sekali. Abaikan email ini jika Anda tidak meminta reset.`
+        });
+      } catch (error) {
+        try {
+          await pool.query('DELETE FROM password_reset_tokens WHERE user_id=$1 AND token_hash=$2', [rows[0].id, hash]);
+        } catch (cleanupError) {
+          console.error('Token reset gagal dibersihkan:', cleanupError);
+        }
+        console.error('Email reset password gagal dikirim:', error);
+      }
+    }
   }
-  if (user.email_verified_at) {
-    return res.json({ alreadyVerified: true });
-  }
-
-  const sent = await sendEmailVerification(user);
-  res.json({ sent, alreadyVerified: false });
+  res.json({ message: 'Jika email terdaftar, tautan reset akan dikirim. Jika tidak diterima, hubungi administrator.' });
 }));
 
-app.post('/api/email-verification/verify', asyncRoute(async (req, res) => {
-  const token = typeof req.body?.token === 'string' ? req.body.token : '';
-  if (!/^[a-f0-9]{64}$/.test(token)) {
-    return res.status(400).json({ error: 'Tautan verifikasi tidak valid atau sudah kedaluwarsa.' });
+app.post('/api/reset-password', limitPasswordReset, asyncRoute(async (req, res) => {
+  const token = req.body?.token;
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
+    return res.status(400).json({ error: 'Tautan reset tidak valid atau sudah kedaluwarsa.' });
   }
-
+  const password = req.body?.password;
+  if (typeof password !== 'string' || [...password].length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+    return res.status(400).json({ error: 'Password harus minimal 8 karakter dan maksimal 72 byte UTF-8.' });
+  }
   await ensureDatabase();
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
+  let userId;
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      'SELECT user_id FROM email_verification_tokens WHERE token_hash = $1 AND expires_at > NOW() FOR UPDATE',
-      [tokenHash]
+      'DELETE FROM password_reset_tokens WHERE token_hash=$1 AND expires_at > NOW() RETURNING user_id', [hash]
     );
     if (!rows.length) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ error: 'Tautan verifikasi tidak valid atau sudah kedaluwarsa.' });
+      return res.status(400).json({ error: 'Tautan reset tidak valid atau sudah kedaluwarsa.' });
     }
-    const userId = rows[0].user_id;
-    const { rowCount } = await client.query(
-      'UPDATE users SET email_verified_at = NOW() WHERE id = $1',
-      [userId]
-    );
-    if (!rowCount) throw new Error('Akun untuk token verifikasi tidak ditemukan.');
-    await client.query('DELETE FROM email_verification_tokens WHERE user_id = $1', [userId]);
+    userId = rows[0].user_id;
+    await client.query('UPDATE users SET password_hash=$1 WHERE id=$2', [passwordHash, userId]);
     await client.query('COMMIT');
-    res.json({ verified: true });
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK');
     throw error;
   } finally {
     client.release();
   }
+  passwordResetVersions.set(userId, (passwordResetVersions.get(userId) || 0) + 1);
+  for (const [sessionToken, session] of sessions) {
+    if (session.id === userId) sessions.delete(sessionToken);
+  }
+  clearSessionCookie(res);
+  res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
 }));
 
 app.post('/api/logout', (req, res) => {
@@ -1941,6 +1900,10 @@ app.use((error, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-  console.log(`POS berjalan di http://localhost:${PORT}`);
-});
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`POS berjalan di http://localhost:${PORT}`);
+  });
+}
+
+module.exports = { server };

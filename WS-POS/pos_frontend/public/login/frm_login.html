@@ -10,16 +10,16 @@
         <div class="field">
           <label for="login-email">Email</label>
           <input id="login-email" name="email" type="email" autocomplete="username" maxlength="254" required>
-          <button class="login-field-action" type="button" data-action="send-email-verification">Kirim tautan verifikasi</button>
         </div>
         <div class="field">
           <label for="login-password">Password</label>
           <div class="password-input-wrap"><input id="login-password" name="password" type="password" autocomplete="current-password" required>
             <button class="password-toggle" type="button" data-action="toggle-password" data-target="login-password" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
-              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.3 8.5 7.7 6.5 12 6.5s7.7 2 10 5.5c-2.3 3.5-5.7 5.5-10 5.5S4.3 15.5 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12C4.3 8.5 7.7 6.5 12 6.5s7.7 2 10 5.5c-2.3 3.5-5.7 5.5-10 5.5S4.3 15.5 2 12Z"></path><circle cx="12" cy="12" r="3"></circle><path d="M3 3l18 18"></path></svg>
             </button>
           </div>
+          <button class="login-field-action" type="button" data-action="forgot-password">Lupa password?</button>
         </div>
         <button class="btn btn-primary" type="submit">Masuk</button>
       </form>
@@ -46,8 +46,8 @@
           <label for="register-password">Password</label>
           <div class="password-input-wrap"><input id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
             <button class="password-toggle" type="button" data-action="toggle-password" data-target="register-password" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
-              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6-6-10-6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.3 8.5 7.7 6.5 12 6.5s7.7 2 10 5.5c-2.3 3.5-5.7 5.5-10 5.5S4.3 15.5 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12C4.3 8.5 7.7 6.5 12 6.5s7.7 2 10 5.5c-2.3 3.5-5.7 5.5-10 5.5S4.3 15.5 2 12Z"></path><circle cx="12" cy="12" r="3"></circle><path d="M3 3l18 18"></path></svg>
             </button>
           </div>
         </div>
@@ -55,14 +55,36 @@
           <label for="register-password-confirmation">Konfirmasi password</label>
           <div class="password-input-wrap"><input id="register-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="72" required>
             <button class="password-toggle" type="button" data-action="toggle-password" data-target="register-password-confirmation" data-label="password" aria-label="Tampilkan password" aria-pressed="false">
-              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><path d="m3 3 18 18"></path></svg>
+              <svg data-eye-open viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12C4.3 8.5 7.7 6.5 12 6.5s7.7 2 10 5.5c-2.3 3.5-5.7 5.5-10 5.5S4.3 15.5 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+              <svg data-eye-closed viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M2 12C4.3 8.5 7.7 6.5 12 6.5s7.7 2 10 5.5c-2.3 3.5-5.7 5.5-10 5.5S4.3 15.5 2 12Z"></path><circle cx="12" cy="12" r="3"></circle><path d="M3 3l18 18"></path></svg>
             </button>
           </div>
         </div>
-        <button class="btn btn-primary" type="submit">Daftar dan verifikasi email</button>
+        <button class="btn btn-primary" type="submit">Daftar</button>
       </form>
       <p class="login-register-link">Sudah punya akun? <a href="/">Masuk</a></p>
+    </div>
+    <div id="forgot-view" hidden>
+      <h1 class="login-title" id="forgot-title">Lupa Password</h1>
+      <p class="login-description">Masukkan email akun untuk menerima tautan reset password.</p>
+      <div class="login-error" id="forgot-error" role="alert" hidden></div>
+      <div class="login-success" id="forgot-success" role="status" hidden></div>
+      <form class="login-form" id="forgot-form" data-form="forgot-password">
+        <div class="field"><label for="forgot-email">Email</label><input id="forgot-email" name="email" type="email" maxlength="254" autocomplete="email" required></div>
+        <button class="btn btn-primary" type="submit">Kirim tautan reset</button>
+      </form>
+      <p class="login-register-link"><a href="/">Kembali ke login</a></p>
+    </div>
+    <div id="reset-view" hidden>
+      <h1 class="login-title" id="reset-title">Atur Password Baru</h1>
+      <p class="login-description">Masukkan password baru untuk akun Anda.</p>
+      <div class="login-error" id="reset-error" role="alert" hidden></div>
+      <form class="login-form" id="reset-form" data-form="reset-password">
+        <div class="field"><label for="reset-password">Password baru</label><input id="reset-password" name="password" type="password" minlength="8" maxlength="72" autocomplete="new-password" required></div>
+        <div class="field"><label for="reset-confirmation">Konfirmasi password baru</label><input id="reset-confirmation" name="password_confirmation" type="password" minlength="8" maxlength="72" autocomplete="new-password" required></div>
+        <button class="btn btn-primary" type="submit">Simpan password baru</button>
+      </form>
+      <p class="login-register-link"><a href="/">Kembali ke login</a></p>
     </div>
   </div>
 </section>

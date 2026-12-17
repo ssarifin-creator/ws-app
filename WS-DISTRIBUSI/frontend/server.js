@@ -3,6 +3,12 @@ const http = require('http');
 const path = require('path');
 
 const publicDirectory = path.join(__dirname, 'public');
+const additionalFiles = new Map([
+  ['/product/master-product.js', path.join(__dirname, 'master', 'product', 'master-product.js')],
+  ['/supplier/master-supplier.js', path.join(__dirname, 'master', 'supplier', 'master-supplier.js')],
+  ['/uom/master-uom.js', path.join(__dirname, 'master', 'uom', 'master-uom.js')],
+  ['/transaksi/pembelian/pembelian.js', path.join(__dirname, 'transaksi', 'pembelian', 'pembelian.js')]
+]);
 const contentTypes = {
   '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
@@ -32,9 +38,9 @@ const server = http.createServer((req, res) => {
     res.writeHead(403).end('Forbidden');
     return;
   }
-  const requestedFile = filePath === publicDirectory || pathname.endsWith('/')
+  const requestedFile = additionalFiles.get(pathname) || (filePath === publicDirectory || pathname.endsWith('/')
     ? path.join(filePath, 'index.html')
-    : filePath;
+    : filePath);
 
   fs.stat(requestedFile, (error, stats) => {
     if (error || !stats.isFile()) {

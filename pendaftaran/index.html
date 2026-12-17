@@ -225,10 +225,7 @@
             return;
           }
           const trialNote = result.status === 'trial' ? ' Masa trial ' + result.trialDays + ' hari dimulai hari ini.' : '';
-          const verifyNote = result.applications.includes('pos')
-            ? (result.verificationSent ? ' Tautan verifikasi email telah dikirim.' : ' Email WS POS belum terverifikasi; verifikasi dari halaman login WS POS.')
-            : '';
-          success.textContent = 'Pendaftaran ' + value('paket') + ' berhasil disimpan.' + trialNote + verifyNote + ' Total per bulan: ' + rupiah(total()) + ' (' + value('pembayaran') + ').';
+          success.textContent = 'Pendaftaran ' + value('paket') + ' berhasil disimpan.' + trialNote + ' Total per bulan: ' + rupiah(total()) + ' (' + value('pembayaran') + ').';
           success.hidden = false;
           form.reset();
         } catch (err) {

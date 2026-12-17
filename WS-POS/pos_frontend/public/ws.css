@@ -203,6 +203,7 @@
     .password-toggle { position: absolute; top: 50%; right: 7px; display: grid; place-items: center; width: 28px; height: 28px; transform: translateY(-50%); border: 0; border-radius: 4px; color: var(--muted); background: transparent; }
     .password-toggle:hover { color: var(--green-dark); background: #f3f5f2; }
     .password-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .password-toggle svg[hidden] { display: none; }
     .master-form-grid .field:has(:required) label { color: #a95212; }
     .master-form-grid .field:has(:required) input, .master-form-grid .field:has(:required) select, .master-form-grid .field:has(:required) textarea { border-color: #e7a24f; background: #fff7eb; }
     .master-form-grid .field:has(:required) input:focus, .master-form-grid .field:has(:required) select:focus, .master-form-grid .field:has(:required) textarea:focus { border-color: #c97724; box-shadow: 0 0 0 3px rgba(201,119,36,.14); }

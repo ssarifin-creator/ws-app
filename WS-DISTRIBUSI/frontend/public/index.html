@@ -8,6 +8,11 @@
   <title>WS Distribusi</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/config.js"></script>
+  <script src="/product/master-product.js" defer></script>
+  <script src="/supplier/master-supplier.js" defer></script>
+  <script src="/uom/master-uom.js" defer></script>
+  <script src="/transaksi/pembelian/pembelian.js" defer></script>
+  <script src="/discount-calculation.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -19,14 +24,48 @@
         <span><strong>WS Distribusi</strong><small>OPERASIONAL DISTRIBUTOR</small></span>
       </a>
       <nav class="navigation" aria-label="Menu utama">
+        <button class="nav-link" data-page="profile"><span>☺</span>Profile</button>
         <button class="nav-link active" data-page="dashboard"><span>◫</span>Dashboard</button>
-        <button class="nav-link" data-page="products"><span>▦</span>Produk &amp; stok</button>
-        <button class="nav-link" data-page="customers"><span>♙</span>Pelanggan</button>
-        <button class="nav-link" data-page="suppliers"><span>⇄</span>Supplier</button>
-        <button class="nav-link" data-page="purchases"><span>↓</span>Pembelian</button>
-        <button class="nav-link" data-page="sales"><span>↑</span>Penjualan</button>
-        <button class="nav-link" data-page="receivables"><span>◷</span>Piutang</button>
-        <button class="nav-link" data-page="reports"><span>▤</span>Laporan</button>
+        <div class="nav-group" id="nav-master">
+          <button class="nav-link nav-parent" data-action="toggle-group" data-group="nav-master" aria-expanded="false"><span>▣</span>Master<em>▾</em></button>
+          <div class="nav-sub">
+            <button class="nav-link" data-page="products"><span>▦</span>Product &amp; Stock</button>
+            <button class="nav-link" data-page="customers"><span>♙</span>Customer</button>
+            <button class="nav-link" data-page="suppliers"><span>⇄</span>Supplier</button>
+            <button class="nav-link" data-page="drivers"><span>♙</span>Driver</button>
+            <button class="nav-link" data-page="salesmen"><span>♙</span>Salesman</button>
+            <button class="nav-link" data-page="uom"><span>▤</span>UOM</button>
+            <button class="nav-link" data-page="expense-types"><span>▤</span>Master Biaya</button>
+            <button class="nav-link" data-page="discount-tiers"><span>%</span>Strata Diskon</button>
+          </div>
+        </div>
+        <div class="nav-group" id="nav-transaksi">
+          <button class="nav-link nav-parent" data-action="toggle-group" data-group="nav-transaksi" aria-expanded="false"><span>⇅</span>Transaksi<em>▾</em></button>
+          <div class="nav-sub">
+            <button class="nav-link" data-page="purchases"><span>↓</span>PO</button>
+            <button class="nav-link" data-page="purchase-receipts"><span>⇣</span>Terima Barang</button>
+            <button class="nav-link" data-page="sales"><span>↑</span>Penjualan</button>
+            <button class="nav-link" data-page="returns"><span>↶</span>Retur</button>
+            <button class="nav-link" data-page="deliveries"><span>⇢</span>Pengiriman</button>
+            <button class="nav-link" data-page="receivables"><span>◷</span>Invoice</button>
+          </div>
+        </div>
+        <div class="nav-group" id="nav-tools">
+          <button class="nav-link nav-parent" data-action="toggle-group" data-group="nav-tools" aria-expanded="false"><span>⚙</span>Tools<em>▾</em></button>
+          <div class="nav-sub">
+            <button class="nav-link" data-page="stock-opname"><span>▤</span>Stock Opname</button>
+            <button class="nav-link" data-page="expenses"><span>▤</span>Pencatatan Biaya</button>
+            <button class="nav-link" data-page="tracking-stores"><span>⌖</span>Tracking Toko</button>
+            <button class="nav-link" data-page="route-mappings"><span>⌖</span>Register Rute</button>
+          </div>
+        </div>
+        <div class="nav-group" id="nav-laporan">
+          <button class="nav-link nav-parent" data-action="toggle-group" data-group="nav-laporan" aria-expanded="false"><span>▤</span>Laporan<em>▾</em></button>
+          <div class="nav-sub">
+            <button class="nav-link" data-page="reports"><span>▤</span>Laporan Operasional</button>
+            <button class="nav-link" data-page="profit-loss"><span>▤</span>Rugi Laba</button>
+          </div>
+        </div>
       </nav>
       <div class="sidebar-footer">
         <span class="status-dot"></span>

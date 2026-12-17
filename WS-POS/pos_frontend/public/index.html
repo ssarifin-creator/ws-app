@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/ws.css?v=email-verification">
+  <link rel="stylesheet" href="/ws.css?v=password-reset">
   <script src="/config.js"></script>
   <script src="/donasi/donation.js"></script>
 </head>
@@ -50,6 +50,7 @@
           </div>
         </div>
         <button class="nav-item" data-nav="about"><span class="nav-icon">ⓘ</span>Tentang</button>
+        <a href="http://localhost:3101/" class="nav-item" target="_blank" rel="noopener noreferrer"><span class="nav-icon">⚙</span>Backend</a>
       </nav>
       <div class="side-bottom"><div class="side-status"><span class="status-dot"></span><span id="db-status">Memeriksa koneksi</span></div><div>WS POS · Sistem kasir</div></div>
     </aside>
@@ -64,6 +65,9 @@
   <div class="toast" id="toast" role="status"></div>
   <script>
     const requestedPage = new URLSearchParams(window.location.search).get('page');
+    let resetToken = new URLSearchParams(window.location.hash.slice(1)).get('reset-password');
+    let loginNavigationVersion = 0;
+    if (resetToken !== null) history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     const state = { page: requestedPage === 'donation' ? 'donation' : requestedPage === 'wholesale' ? 'wholesale' : requestedPage === 'about' ? 'about' : 'dashboard', masterTab: 'products', masterMenuOpen: false, reportMenuOpen: false, transactionMenuOpen: false, reportTab: 'sales', reportTemplate: '', aboutTemplate: '', grosirProfileTemplate: '', grosirProfile: null, reportFrom: '', reportTo: '', products: [], suppliers: [], customers: [], users: [], sales: [], returns: [], returnableSales: [], purchaseOrders: [], saleItems: [], purchaseOrderItems: [], catalogCategory: '', reportProducts: [], reportCustomers: [], reportSuppliers: [], dashboard: null, report: null, search: '' };
     const titles = {
       dashboard: ['Ringkasan', 'Pantau aktivitas dan performa toko hari ini.'], masters: ['Master', 'Kelola produk, supplier, dan customer toko.'],
@@ -106,7 +110,7 @@
         throw new Error(`Respons server bukan JSON untuk ${path} (HTTP ${response.status}).${restartHint}`);
       }
       const payload = await response.json();
-      if (response.status === 401 && !['/api/login', '/api/email-verification/send'].includes(path)) {
+      if (response.status === 401 && path !== '/api/login') {
         showLogin('Sesi login berakhir. Silakan masuk kembali.');
         throw new Error(payload.error || 'Silakan login kembali.');
       }
@@ -195,6 +199,9 @@
       document.getElementById('login-screen').setAttribute('aria-labelledby', 'login-title');
       document.getElementById('login-view').hidden = false;
       document.getElementById('register-view').hidden = true;
+      document.getElementById('forgot-view').hidden = true;
+      document.getElementById('reset-view').hidden = true;
+      document.getElementById('reset-form').reset();
       document.getElementById('modal-backdrop').classList.remove('open');
       const error = document.getElementById('login-error');
       const success = document.getElementById('login-success');
@@ -214,16 +221,16 @@
         input.type = 'password';
         button.setAttribute('aria-pressed', 'false');
         button.setAttribute('aria-label', 'Tampilkan password');
-        button.querySelector('[data-eye-open]').hidden = false;
-        button.querySelector('[data-eye-closed]').hidden = true;
+        button.querySelector('[data-eye-open]').removeAttribute('hidden');
+        button.querySelector('[data-eye-closed]').setAttribute('hidden', '');
       });
       document.getElementById('login-password').value = '';
       document.getElementById('login-password').type = 'password';
       const passwordToggle = document.querySelector('[data-target="login-password"]');
       passwordToggle.setAttribute('aria-pressed', 'false');
       passwordToggle.setAttribute('aria-label', 'Tampilkan password');
-      passwordToggle.querySelector('[data-eye-open]').hidden = false;
-      passwordToggle.querySelector('[data-eye-closed]').hidden = true;
+      passwordToggle.querySelector('[data-eye-open]').removeAttribute('hidden');
+      passwordToggle.querySelector('[data-eye-closed]').setAttribute('hidden', '');
       state.products = [];
       state.suppliers = [];
       state.customers = [];
@@ -246,11 +253,30 @@
       document.getElementById('login-screen').setAttribute('aria-labelledby', 'register-title');
       document.getElementById('login-view').hidden = true;
       document.getElementById('register-view').hidden = false;
+      document.getElementById('forgot-view').hidden = true;
+      document.getElementById('reset-view').hidden = true;
       document.getElementById('modal-backdrop').classList.remove('open');
       document.getElementById('register-error').textContent = '';
       document.getElementById('register-error').hidden = true;
       document.getElementById('register-success').textContent = '';
       document.getElementById('register-success').hidden = true;
+    }
+    function showForgotPassword() {
+      const email = document.getElementById('login-email').value;
+      showLogin();
+      document.getElementById('login-view').hidden = true;
+      document.getElementById('forgot-view').hidden = false;
+      document.getElementById('login-screen').setAttribute('aria-labelledby', 'forgot-title');
+      document.getElementById('forgot-email').value = email;
+      document.getElementById('forgot-error').hidden = true;
+      document.getElementById('forgot-success').hidden = true;
+    }
+    function showResetPassword() {
+      showLogin();
+      document.getElementById('login-view').hidden = true;
+      document.getElementById('reset-view').hidden = false;
+      document.getElementById('login-screen').setAttribute('aria-labelledby', 'reset-title');
+      document.getElementById('reset-error').hidden = true;
     }
     function showApplication(user) {
       document.getElementById('login-screen').hidden = true;
@@ -262,22 +288,14 @@
       avatar.title = user.email || 'Pengguna';
     }
     async function startApplication() {
-      const verificationToken = new URLSearchParams(window.location.search).get('verifyEmail');
-      if (verificationToken) {
-        history.replaceState(null, '', '/');
-        try {
-          await api('/api/email-verification/verify', {
-            method: 'POST',
-            body: JSON.stringify({ token: verificationToken })
-          });
-          showLogin('Email berhasil diverifikasi. Silakan masuk.', true);
-        } catch (error) {
-          showLogin(error.message === 'Failed to fetch' ? 'Server belum dapat dijangkau.' : error.message);
-        }
+      const navigationVersion = loginNavigationVersion;
+      if (resetToken !== null) {
+        showResetPassword();
         return;
       }
       try {
         const session = await api('/api/session');
+        if (navigationVersion !== loginNavigationVersion) return;
         if (!session.authenticated) {
           if (new URLSearchParams(window.location.search).get('page') === 'register') showRegistration();
           else showLogin();
@@ -286,9 +304,19 @@
         showApplication(session.user);
         await checkConnection();
       } catch (error) {
+        if (navigationVersion !== loginNavigationVersion) return;
         showLogin(error.message === 'Failed to fetch' ? 'Server belum dapat dijangkau.' : error.message);
       }
     }
+    window.addEventListener('hashchange', () => {
+      const token = new URLSearchParams(window.location.hash.slice(1)).get('reset-password');
+      if (token !== null) {
+        loginNavigationVersion += 1;
+        resetToken = token;
+        history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+        if (document.getElementById('login-screen')) showResetPassword();
+      }
+    });
     const today = new Date();
     document.getElementById('today-label').textContent = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' }).format(today);
 
@@ -1053,52 +1081,12 @@
         input.type = visible ? 'text' : 'password';
         button.setAttribute('aria-pressed', String(visible));
         button.setAttribute('aria-label', `${visible ? 'Sembunyikan' : 'Tampilkan'} ${button.dataset.label}`);
-        button.querySelector('[data-eye-open]').hidden = visible;
-        button.querySelector('[data-eye-closed]').hidden = !visible;
+        button.querySelector('[data-eye-open]').toggleAttribute('hidden', visible);
+        button.querySelector('[data-eye-closed]').toggleAttribute('hidden', !visible);
         return;
       }
-      if (action === 'send-email-verification') {
-        const emailInput = document.getElementById('login-email');
-        const passwordInput = document.getElementById('login-password');
-        const error = document.getElementById('login-error');
-        const success = document.getElementById('login-success');
-        if (!emailInput.checkValidity()) {
-          error.textContent = 'Masukkan alamat email yang valid.';
-          error.hidden = false;
-          success.hidden = true;
-          emailInput.focus();
-          return;
-        }
-        if (!passwordInput.value) {
-          error.textContent = 'Masukkan password untuk mengirim tautan verifikasi.';
-          error.hidden = false;
-          success.hidden = true;
-          passwordInput.focus();
-          return;
-        }
-        button.disabled = true;
-        const originalText = button.textContent;
-        button.textContent = 'Mengirim...';
-        error.hidden = true;
-        success.hidden = true;
-        try {
-          const result = await api('/api/email-verification/send', {
-            method: 'POST',
-            body: JSON.stringify({ email: emailInput.value, password: passwordInput.value })
-          });
-          success.textContent = result.alreadyVerified
-            ? 'Email ini sudah terverifikasi. Silakan masuk.'
-            : result.sent
-              ? 'Tautan verifikasi telah dikirim. Periksa inbox dan folder spam.'
-              : 'Tautan baru saja dikirim. Periksa inbox atau coba lagi dalam satu menit.';
-          success.hidden = false;
-        } catch (error) {
-          document.getElementById('login-error').textContent = error.message === 'Failed to fetch' ? 'Server belum dapat dijangkau.' : error.message;
-          document.getElementById('login-error').hidden = false;
-        } finally {
-          button.disabled = false;
-          button.textContent = originalText;
-        }
+      if (action === 'forgot-password') {
+        showForgotPassword();
         return;
       }
       if (action === 'new-sale') { try { [state.products, state.customers] = await Promise.all([api('/api/products'), api('/api/customers')]); await openSaleModal(); } catch (error) { notify(error.message, true); } }
@@ -1264,7 +1252,21 @@
             })
           });
           form.reset();
-          showLogin(`Akun berhasil dibuat. Tautan verifikasi dikirim ke ${data.email}. Buka tautan tersebut sebelum masuk.`, true);
+          showLogin('Akun berhasil dibuat. Silakan masuk.', true);
+        } else if (form.dataset.form === 'forgot-password') {
+          const result = await api('/api/forgot-password', {
+            method: 'POST', body: JSON.stringify({ email: form.elements.email.value })
+          });
+          document.getElementById('forgot-error').hidden = true;
+          document.getElementById('forgot-success').textContent = result.message;
+          document.getElementById('forgot-success').hidden = false;
+        } else if (form.dataset.form === 'reset-password') {
+          if (form.elements.password.value !== form.elements.password_confirmation.value) throw new Error('Konfirmasi password tidak sama.');
+          const result = await api('/api/reset-password', {
+            method: 'POST', body: JSON.stringify({ token: resetToken, password: form.elements.password.value })
+          });
+          resetToken = null;
+          showLogin(result.message, true);
         } else if (form.dataset.form === 'grosir-profile') {
           const photo = form.elements.foto_toko.files?.[0];
           let photoData;
@@ -1462,6 +1464,11 @@
           loginError.hidden = false;
           document.getElementById('login-success').hidden = true;
           document.getElementById('login-password').value = '';
+        } else if (form.dataset.form === 'forgot-password' || form.dataset.form === 'reset-password') {
+          const notice = document.getElementById(form.dataset.form === 'forgot-password' ? 'forgot-error' : 'reset-error');
+          notice.textContent = error.message === 'Failed to fetch' ? 'Server belum dapat dijangkau.' : error.message;
+          notice.hidden = false;
+          if (form.dataset.form === 'forgot-password') document.getElementById('forgot-success').hidden = true;
         } else if (form.dataset.form === 'register') {
           const registerError = document.getElementById('register-error');
           registerError.textContent = error.message === 'Failed to fetch' ? 'Server belum dapat dijangkau.' : error.message;
