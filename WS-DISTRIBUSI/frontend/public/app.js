@@ -2,13 +2,15 @@ const apiBaseUrl = (window.DIST_API_URL || 'http://localhost:3100').replace(/\/$
 const moneyFormat = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
 const transactionMoneyFormat = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 });
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+const themeStorageKey = 'ws-distribusi-theme';
 let resetToken = new URLSearchParams(window.location.hash.slice(1)).get('reset-password');
 let authNavigationVersion = 0;
 if (resetToken !== null) history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
 const pageTitles = {
   profile: 'Profile',
+  'rental-payments': 'Pembayaran Sewa',
   dashboard: 'Dashboard',
-  products: 'Product & Stock',
+  products: 'Product',
   customers: 'Customer',
   suppliers: 'Supplier',
   drivers: 'Driver',
@@ -27,7 +29,10 @@ const pageTitles = {
   'tracking-stores': 'Tracking Toko',
   'route-mappings': 'Register Rute',
   reports: 'Laporan Operasional',
-  'profit-loss': 'Rugi Laba'
+  'profit-loss': 'Rugi Laba',
+  'sales-report': 'Laporan Penjualan',
+  'receivables-report': 'Laporan Piutang',
+  'payables-report': 'Laporan Hutang'
 };
 const state = {
   page: 'dashboard',
@@ -45,6 +50,21 @@ const state = {
   routeMappings: [],
   publicProducts: []
 };
+
+function applyTheme(theme, persist = false) {
+  const dark = theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const button = document.querySelector('[data-action="toggle-theme"]');
+  if (button) {
+    button.textContent = dark ? '☀' : '☾';
+    button.setAttribute('aria-label', dark ? 'Aktifkan mode terang' : 'Aktifkan mode malam');
+    button.setAttribute('title', dark ? 'Aktifkan mode terang' : 'Aktifkan mode malam');
+    button.setAttribute('aria-pressed', String(dark));
+  }
+  if (persist) localStorage.setItem(themeStorageKey, dark ? 'dark' : 'light');
+}
+
+applyTheme(localStorage.getItem(themeStorageKey) === 'dark' ? 'dark' : 'light');
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -104,6 +124,7 @@ function renderAuth(mode, message = '', isSuccess = false) {
             <div class="field"><label for="auth-phone">Nomor telepon</label><input id="auth-phone" name="phone" type="tel" maxlength="32" autocomplete="tel"></div>
             <div class="field"><label for="auth-address">Alamat</label><textarea id="auth-address" name="address" maxlength="500" autocomplete="street-address"></textarea></div>
           ` : ''}
+          ${register ? '<div class="field"><label for="auth-referral">Kode referensi agen (opsional)</label><input id="auth-referral" name="referralCode" type="text" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 digit angka" autocomplete="off"></div>' : ''}
           ${reset ? '' : `<div class="field"><label for="auth-email">Email admin</label><input id="auth-email" name="email" type="email" maxlength="254" autocomplete="${register ? 'off' : 'username'}" required></div>`}
           ${forgot ? '' : `<div class="field"><label for="auth-password">${reset ? 'Password baru' : 'Password'}</label><div class="password-input-wrap"><input id="auth-password" name="password" type="password" minlength="8" maxlength="72" autocomplete="${setup || register || reset ? 'new-password' : 'current-password'}" required>
               <button class="password-toggle" type="button" data-toggle-password aria-label="Tampilkan password" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle><path data-eye-slash d="M3 3l18 18" hidden></path></svg></button></div>
@@ -146,7 +167,7 @@ function setActivePage(page) {
   if (['products', 'customers', 'suppliers', 'drivers', 'salesmen', 'uom', 'expense-types', 'discount-tiers'].includes(page)) setGroupOpen('nav-master', true);
   if (['purchases', 'purchase-receipts', 'sales', 'returns', 'deliveries', 'receivables'].includes(page)) setGroupOpen('nav-transaksi', true);
   if (['stock-opname', 'expenses', 'tracking-stores', 'route-mappings'].includes(page)) setGroupOpen('nav-tools', true);
-  if (['reports', 'profit-loss'].includes(page)) setGroupOpen('nav-laporan', true);
+  if (['reports', 'profit-loss', 'sales-report', 'receivables-report', 'payables-report'].includes(page)) setGroupOpen('nav-laporan', true);
 }
 
 function setGroupOpen(id, open) {
@@ -171,6 +192,8 @@ async function loadPage() {
   try {
     if (state.page === 'profile') {
       renderProfile(await api('/api/profile'));
+    } else if (state.page === 'rental-payments') {
+      renderRentalPayments(await api('/api/rental-payments'));
     } else if (state.page === 'dashboard') {
       const data = await api('/api/dashboard');
       renderDashboard(data);
@@ -202,8 +225,10 @@ async function loadPage() {
       const purchases = await api('/api/purchases');
       renderPurchases(purchases);
     } else if (state.page === 'purchase-receipts') {
-      const [purchases, receipts] = await Promise.all([api('/api/purchases?pending=1'), api('/api/purchase-receipts')]);
-      renderPurchaseReceipts(purchases, receipts);
+      const [purchases, receipts, balances] = await Promise.all([
+        api('/api/purchases?pending=1'), api('/api/purchase-receipts'), api('/api/purchases?balances=1')
+      ]);
+      renderPurchaseReceipts(purchases, receipts, balances);
     } else if (state.page === 'sales') {
       state.sales = await api('/api/sales');
       renderSales();
@@ -220,7 +245,9 @@ async function loadPage() {
     } else if (state.page === 'stock-opname') {
       renderStockOpnames(await api('/api/stock-opnames'));
     } else if (state.page === 'tracking-stores') {
-      [state.trackingStores, state.drivers] = await Promise.all([api('/api/tracking-stores'), api('/api/drivers')]);
+      [state.trackingStores, state.customers, state.drivers] = await Promise.all([
+        api('/api/tracking-stores'), api('/api/customers'), api('/api/drivers')
+      ]);
       renderTrackingStores();
     } else if (state.page === 'route-mappings') {
       [state.routeMappings, state.customers, state.salesmen] = await Promise.all([
@@ -231,6 +258,8 @@ async function loadPage() {
       renderReports();
     } else if (state.page === 'profit-loss') {
       await renderProfitLoss();
+    } else if (['sales-report', 'receivables-report', 'payables-report'].includes(state.page)) {
+      await renderFinancialReport(state.page);
     }
   } catch (error) {
     content.innerHTML = `<div class="panel empty">${escapeHtml(error.message)}</div>`;
@@ -239,6 +268,7 @@ async function loadPage() {
 
 let opnameSaving = false;
 let returnSaving = false;
+let purchasePaymentSaving = false;
 
 function renderStockOpnames(opnames) {
   const rows = opnames.map((opname) => `<tr><td><strong>${escapeHtml(opname.reference)}</strong></td>
@@ -331,7 +361,7 @@ function renderTrackingStores() {
     <td>${store.visited_at ? `Dikunjungi ${escapeHtml(dateTime(store.visited_at))}` : 'Belum dikunjungi'}</td>
     <td>${store.visited_at ? '' : `<button class="button secondary small" data-action="edit-tracking-store" data-id="${escapeHtml(store.id)}">Edit</button>`}</td>
   </tr>`);
-  document.getElementById('page-content').innerHTML = `${heading('Tracking Toko', 'Daftarkan calon toko dan tugaskan supervisor.', '<button class="button" data-action="add-tracking-store">+ Toko</button>')}
+  document.getElementById('page-content').innerHTML = `${heading('Tracking Toko', 'Tugaskan customer kepada supervisor untuk audit sekali kunjungan.', '<button class="button" data-action="add-tracking-store">+ Audit Customer</button>')}
     <section class="panel">${table(['Toko', 'Telepon', 'Supervisor', 'Latitude, longitude', 'Kunjungan', 'Aksi'], rows, 'Belum ada toko yang ditugaskan.')}</section>`;
 }
 
@@ -374,15 +404,17 @@ function openRouteMappingForm(mapping = null) {
 
 function openTrackingStoreForm(store = null) {
   const drivers = state.drivers.filter((driver) => driver.active);
+  const customers = state.customers.filter((customer) =>
+    !state.trackingStores.some((row) => row.customer_id === customer.id && !row.visited_at));
   openModal(store ? 'Edit tracking toko' : 'Tambah tracking toko', `<form class="form-grid" data-form="tracking-store" data-id="${escapeHtml(store?.id || '')}">
-    <div class="field"><label>Nama toko *</label><input name="name" maxlength="200" value="${escapeHtml(store?.name || '')}" required></div>
-    <div class="field"><label>Supervisor *</label><select name="supervisorId" required><option value="">Pilih supervisor</option>
+    ${store
+      ? `<div class="field"><label>Customer</label><input value="${escapeHtml(store.name)}" disabled></div>`
+      : `<div class="field"><label for="tracking-customer">Customer *</label><select id="tracking-customer" name="customerId" required>
+        <option value="">Pilih customer</option>${customers.map((customer) => `<option value="${escapeHtml(customer.id)}">${escapeHtml(customer.name)}${customer.phone ? ` — ${escapeHtml(customer.phone)}` : ''}</option>`).join('')}</select>
+        ${customers.length ? '' : '<small>Tidak ada customer yang tersedia untuk audit.</small>'}</div>`}
+    <div class="field"><label for="tracking-supervisor">Supervisor aktif *</label><select id="tracking-supervisor" name="supervisorId" required><option value="">Pilih supervisor</option>
       ${drivers.map((driver) => `<option value="${escapeHtml(driver.id)}" ${driver.id === store?.supervisor_id ? 'selected' : ''}>${escapeHtml(driver.code)} — ${escapeHtml(driver.name)}</option>`).join('')}</select>
       ${drivers.length ? '' : '<small>Belum ada akun driver aktif untuk ditugaskan.</small>'}</div>
-    <div class="field"><label>Telepon</label><input name="phone" maxlength="32" value="${escapeHtml(store?.phone || '')}"></div>
-    <div class="field"><label>Alamat</label><textarea name="address" maxlength="500">${escapeHtml(store?.address || '')}</textarea></div>
-    <div class="field"><label>Latitude</label><input name="latitude" type="number" step="any" min="-90" max="90" value="${escapeHtml(store?.latitude ?? '')}"></div>
-    <div class="field"><label>Longitude</label><input name="longitude" type="number" step="any" min="-180" max="180" value="${escapeHtml(store?.longitude ?? '')}"><small>Isi kedua koordinat untuk menampilkan pin toko.</small></div>
     <div class="form-error" data-tracking-error role="alert" hidden></div>${formFooter()}
   </form>`);
 }
@@ -433,7 +465,7 @@ function renderSalesmen() {
     <td><div class="table-actions"><button class="button secondary small" data-action="edit-salesman" data-id="${escapeHtml(salesman.id)}">Edit</button>
       ${salesman.active ? `<button class="button danger small" data-action="deactivate-salesman" data-id="${escapeHtml(salesman.id)}">Nonaktifkan</button>` : ''}</div></td>
   </tr>`);
-  document.getElementById('page-content').innerHTML = `${heading('Salesman', 'Kelola data salesman per distributor.', '<button class="button" data-action="add-salesman">+ Salesman</button>')}
+  document.getElementById('page-content').innerHTML = `${heading('Salesman', 'Kelola data salesman per distributor.', '<div class="page-heading-actions"><button class="button secondary" type="button" data-action="export-excel" data-export-resource="salesmen">Export Excel</button><button class="button" data-action="add-salesman">+ Salesman</button></div>')}
     <section class="panel">${table(['Foto', 'Kode', 'Nama', 'Telepon', 'Alamat', 'Nomor SIM', 'Berlaku SIM', 'Status', 'Akun Android', 'Aksi'], rows, 'Belum ada salesman.')}</section>`;
 }
 
@@ -470,7 +502,7 @@ function renderDrivers() {
         ${driver.active ? `<button class="button danger small" data-action="deactivate-driver" data-id="${escapeHtml(driver.id)}">Nonaktifkan</button>` : ''}</div></td>
     </tr>`);
   document.getElementById('page-content').innerHTML = `
-    ${heading('Driver', 'Kelola data driver untuk pengiriman.', '<button class="button" data-action="add-driver">+ Driver</button>')}
+    ${heading('Driver', 'Kelola data driver untuk pengiriman.', '<div class="page-heading-actions"><button class="button secondary" type="button" data-action="export-excel" data-export-resource="drivers">Export Excel</button><button class="button" data-action="add-driver">+ Driver</button></div>')}
     <section class="panel">${table(['Foto', 'Kode', 'Nama', 'Telepon', 'Alamat', 'Nomor SIM', 'Berlaku SIM', 'Status', 'Akun Android', 'Aksi'], rows, 'Belum ada driver.')}</section>`;
 }
 
@@ -499,13 +531,13 @@ function renderDiscountTiers() {
     const unit = tier[`satuan_${tier.unit_level}`];
     const subject = tier.scope === 'total' ? 'Total belanja' : `<strong>${escapeHtml(tier.product_name)}</strong>${tier.active ? '' : ' (arsip)'}<br><small>${escapeHtml(tier.sku)}</small>`;
     const minimum = tier.scope === 'total' ? money(tier.minimum_amount) : `${escapeHtml(tier.minimum_quantity)} ${escapeHtml(unit)}`;
-    const discount = tier.discount_amount == null ? `${escapeHtml(tier.discount_percent)}%` : `${money(tier.discount_amount)}${tier.scope === 'product' ? ' / satuan kecil' : ''}`;
+    const discount = tier.discount_amount == null ? `${escapeHtml(tier.discount_percent)}%` : `${money(tier.discount_amount)}${tier.scope === 'product' ? ` / ${escapeHtml(tier.minimum_quantity)} ${escapeHtml(unit)}` : ''}`;
     return `<tr><td>${subject}</td>
       <td>${minimum}</td><td>${discount}</td><td>${escapeHtml(tier.start_date || 'Tanpa batas')} – ${escapeHtml(tier.end_date || 'Tanpa batas')}</td>
       <td>${tier.active ? `<button class="button secondary small" data-action="edit-discount-tier" data-id="${escapeHtml(tier.id)}">Edit</button> ` : ''}<button class="button secondary small" data-action="delete-discount-tier" data-id="${escapeHtml(tier.id)}">Hapus</button></td></tr>`;
   });
   document.getElementById('page-content').innerHTML = `
-    ${heading('Strata Diskon', 'Diskon produk dan total belanja dapat digabung; tiap jenis memakai potongan terbesar.', '<button class="button" data-action="add-discount-tier">+ Strata diskon</button>')}
+    ${heading('Strata Diskon', 'Diskon produk dan total belanja dapat digabung; tiap jenis memakai potongan terbesar.', '<div class="page-heading-actions"><button class="button secondary" type="button" data-action="export-excel" data-export-resource="discount-tiers">Export Excel</button><button class="button" data-action="add-discount-tier">+ Strata diskon</button></div>')}
     <section class="panel">${table(['Dasar', 'Minimum pembelian', 'Diskon', 'Berlaku (WIB)', 'Aksi'], rows, 'Belum ada strata diskon.')}</section>`;
 }
 
@@ -526,7 +558,7 @@ function openDiscountTierForm(tier = null) {
       <div class="field" data-discount-product-field><label for="discount-minimum">Minimum jumlah *</label><input id="discount-minimum" name="minimumQuantity" type="number" min="1" max="2147483647" step="1" value="${escapeHtml(tier?.minimum_quantity || 1)}"></div>
       <div class="field" data-discount-total-field><label for="discount-minimum-amount">Minimum total belanja (Rp) *</label><input id="discount-minimum-amount" name="minimumAmount" type="number" min="0.01" max="999999999999" step="0.01" value="${escapeHtml(tier?.minimum_amount || '')}"></div>
       <div class="field"><label for="discount-type">Jenis diskon *</label><select id="discount-type" name="discountType"><option value="percent" ${tier?.discount_amount == null ? 'selected' : ''}>Persen (%)</option><option value="amount" ${tier?.discount_amount != null ? 'selected' : ''}>Nominal (Rp)</option></select></div>
-      <div class="field"><label for="discount-value">Nilai diskon *</label><input id="discount-value" name="discountValue" type="number" min="0.01" step="0.01" value="${escapeHtml(tier?.discount_amount ?? tier?.discount_percent ?? '')}" required><small>Nominal produk dihitung per satuan kecil.</small></div>
+      <div class="field"><label for="discount-value">Nilai diskon *</label><input id="discount-value" name="discountValue" type="number" min="0.01" step="0.01" value="${escapeHtml(tier?.discount_amount ?? tier?.discount_percent ?? '')}" required><small data-discount-help>Diskon nominal berlaku untuk setiap kelipatan minimum jumlah.</small></div>
       <div class="field"><label for="discount-start">Tanggal mulai (WIB)</label><input id="discount-start" name="startDate" type="date" value="${escapeHtml(tier?.start_date || '')}"></div>
       <div class="field"><label for="discount-end">Tanggal selesai (WIB)</label><input id="discount-end" name="endDate" type="date" value="${escapeHtml(tier?.end_date || '')}"><small>Kosongkan tanggal untuk berlaku tanpa batas.</small></div>
       <div class="form-error" data-discount-error role="alert" hidden></div>${formFooter()}
@@ -544,6 +576,39 @@ function updateDiscountForm() {
     field.querySelector('input, select').required = visible;
   }
   form.elements.discountValue.max = form.elements.discountType.value === 'percent' ? '100' : '999999999999';
+  const help = form.querySelector('[data-discount-help]');
+  if (help) {
+    if (!productScope) {
+      help.textContent = 'Nominal diskon diterapkan pada total belanja yang memenuhi minimum.';
+    } else if (form.elements.discountType.value === 'amount') {
+      const product = state.products.find((row) => row.id === form.elements.productId.value);
+      const level = form.elements.unitLevel.value;
+      const unit = product?.[`satuan_${level}`];
+      const minimumQuantity = Number(form.elements.minimumQuantity.value);
+      help.textContent = unit && Number.isInteger(minimumQuantity) && minimumQuantity > 0
+        ? `Nominal diskon berlaku untuk setiap kelipatan ${minimumQuantity} ${unit}.`
+        : 'Pilih produk dan satuan minimum untuk melihat aturan nominal diskon.';
+    } else {
+      help.textContent = 'Diskon persen diterapkan pada harga setiap satuan yang dibeli.';
+    }
+  }
+}
+
+function renderRentalPayments(rows) {
+  const date = todayWib();
+  document.getElementById('page-content').innerHTML = `
+    ${heading('Pembayaran Sewa', 'Unggah bukti pembayaran sewa aplikasi. Pembayaran menunggu pemeriksaan Administrator.')}
+    <section class="panel"><form class="form-grid" data-form="rental-payment" data-request-id="${crypto.randomUUID()}">
+      <div class="field"><label for="rental-amount">Nominal dibayar</label><input id="rental-amount" name="amount" type="number" min="0.01" max="999999999999.99" step="0.01" required></div>
+      <div class="field"><label for="rental-date">Tanggal pembayaran</label><input id="rental-date" name="paymentDate" type="date" value="${date}" required></div>
+      <div class="field"><label for="rental-period">Periode sewa</label><input id="rental-period" name="period" type="month" value="${date.slice(0,7)}" required></div>
+      <div class="field"><label for="rental-reference">Referensi / nomor bukti transfer (unik)</label><input id="rental-reference" name="paymentReference" maxlength="100" required></div>
+      <div class="field"><label for="rental-proof">Bukti pembayaran (JPG, PNG, WebP; maksimal 2 MB)</label><input id="rental-proof" name="proofPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+      <div class="field"><label for="rental-note">Catatan</label><textarea id="rental-note" name="note" maxlength="300"></textarea></div>
+      <button class="button" type="submit">Kirim bukti pembayaran</button>
+    </form></section>
+    <section class="panel"><h3>Riwayat pembayaran sewa</h3>${table(['Tanggal','Periode','Nominal','Referensi','Status'],
+      rows.map(row=>`<tr><td>${escapeHtml(row.payment_date)}</td><td>${escapeHtml(row.period)}</td><td>${transactionMoneyFormat.format(Number(row.amount))}</td><td>${escapeHtml(row.payment_reference)}</td><td>${row.status === 'confirmed' ? 'Dikonfirmasi' : 'Menunggu konfirmasi'}</td></tr>`))}</section>`;
 }
 
 function renderProfile(profile) {
@@ -556,6 +621,8 @@ function renderProfile(profile) {
         <div class="field"><label for="profile-owner">Nama pemilik / penanggung jawab</label><input id="profile-owner" name="owner" type="text" maxlength="200" value="${escapeHtml(profile.owner)}"></div>
         <div class="field"><label for="profile-phone">Nomor telepon</label><input id="profile-phone" name="phone" type="tel" maxlength="32" value="${escapeHtml(profile.phone)}"></div>
         <div class="field"><label for="profile-address">Alamat</label><textarea id="profile-address" name="address" maxlength="500">${escapeHtml(profile.address)}</textarea></div>
+        <div class="field"><label for="profile-st-app">Status aplikasi</label><select id="profile-st-app" name="stApp"><option value="">Belum ditentukan</option><option value="trial" ${profile.stApp === 'trial' ? 'selected' : ''}>Trial</option><option value="berlangganan" ${profile.stApp === 'berlangganan' ? 'selected' : ''}>Berlangganan</option></select></div>
+        <div class="field"><label for="profile-tgl-trial">Tanggal trial</label><input id="profile-tgl-trial" name="tglTrial" type="date" value="${escapeHtml(profile.tglTrial)}"></div>
         <button class="button" type="submit">Simpan profile</button>
       </form>
     </section>`;
@@ -588,13 +655,13 @@ function renderDirectory(resource) {
   const rows = state[resource].map((record) => `
     <tr>
       <td><strong>${escapeHtml(record.name)}</strong></td>
-      <td>${escapeHtml(record.salesman_name || 'Belum ditentukan')}</td>
       <td>${escapeHtml(record.phone || '-')}</td><td>${escapeHtml(record.address || '-')}</td>
       <td><button class="button secondary small" data-action="edit" data-resource="${resource}" data-id="${record.id}">Edit</button></td>
     </tr>`);
+  const actions = `<div class="page-heading-actions"><button class="button secondary" type="button" data-action="import-master" data-import-resource="customers">Import Excel</button><button class="button secondary" type="button" data-action="export-customers">Export Excel</button><button class="button" data-action="add" data-resource="${resource}">+ Customer</button></div>`;
   document.getElementById('page-content').innerHTML = `
-    ${heading('Customer', 'Kelola data customer.', `<button class="button" data-action="add" data-resource="${resource}">+ Customer</button>`)}
-    <section class="panel">${table(['Nama customer', 'Salesman', 'Telepon', 'Alamat', 'Aksi'], rows, 'Belum ada customer.')}</section>`;
+    ${heading('Customer', 'Kelola data customer.', actions)}
+    <section class="panel">${table(['Nama customer', 'Telepon', 'Alamat', 'Aksi'], rows, 'Belum ada customer.')}</section>`;
 }
 
 function purchaseReceiptStatus(status) {
@@ -604,17 +671,24 @@ function purchaseReceiptStatus(status) {
   return '<span class="badge danger">Status tidak diketahui</span>';
 }
 
-function renderPurchaseReceipts(purchases, receipts) {
+function renderPurchaseReceipts(purchases, receipts, balances = []) {
   const pendingRows = purchases.map((purchase) => `
     <tr><td><strong>${escapeHtml(purchase.reference)}</strong></td><td>${escapeHtml(purchase.supplier_name)}</td>
       <td>${purchaseReceiptStatus(purchase.receipt_status)}</td><td>${dateTime(purchase.created_at)}</td>
       <td><button class="button small" data-action="receive-purchase" data-id="${escapeHtml(purchase.id)}">Terima</button></td></tr>`);
   const receiptRows = receipts.map((receipt) => `
     <tr><td>${escapeHtml(receipt.reference)}</td><td>${escapeHtml(receipt.supplier_name)}</td><td>${Number(receipt.line_count)} baris</td>
-      <td>${dateTime(receipt.received_at)}</td><td><button class="button secondary small" data-action="view-purchase-receipt" data-id="${escapeHtml(receipt.id)}">Detail</button></td></tr>`);
+      <td>${dateTime(receipt.received_at)}</td><td><div class="table-actions"><button class="button secondary small" data-action="view-purchase-receipt" data-id="${escapeHtml(receipt.id)}">Detail</button>
+        <button class="button secondary small" data-action="purchase-payment" data-id="${escapeHtml(receipt.purchase_id)}">Pembayaran</button></div></td></tr>`);
+  const payableRows = balances.map((purchase) => `
+    <tr><td>${escapeHtml(purchase.reference)}</td><td>${escapeHtml(purchase.supplier_name)}</td>
+      <td>${transactionMoneyFormat.format(Number(purchase.total))}</td><td>${transactionMoneyFormat.format(Number(purchase.paid_amount))}</td>
+      <td>${transactionMoneyFormat.format(Number(purchase.due))}</td><td>${purchaseReceiptStatus(purchase.receipt_status)}</td>
+      <td><button class="button small" data-action="purchase-payment" data-id="${escapeHtml(purchase.id)}">${Number(purchase.due) > 0 ? 'Catat pembayaran' : 'Riwayat pembayaran'}</button></td></tr>`);
   document.getElementById('page-content').innerHTML = `
     ${heading('Terima Barang', 'Terima barang berdasarkan pesanan pembelian; stok diperbarui saat penerimaan disimpan.')}
     <section class="panel"><div class="panel-header"><h3>Pesanan belum selesai</h3></div>${table(['Referensi', 'Supplier', 'Status', 'Tanggal', 'Aksi'], pendingRows, 'Tidak ada pesanan menunggu penerimaan.')}</section>
+    <section class="panel receipt-history"><div class="panel-header"><h3>Pembayaran supplier per PO</h3></div>${table(['Referensi', 'Supplier', 'Total PO', 'Dibayar', 'Sisa hutang', 'Penerimaan', 'Aksi'], payableRows, 'Belum ada pesanan pembelian.')}</section>
     <section class="panel receipt-history"><div class="panel-header"><h3>Riwayat penerimaan</h3></div>${table(['Referensi pembelian', 'Supplier', 'Produk', 'Tanggal', 'Aksi'], receiptRows, 'Belum ada riwayat penerimaan baru.')}</section>`;
 }
 
@@ -628,12 +702,13 @@ function statusBadge(sale) {
 function renderSales() {
   const rows = state.sales.map((sale) => `
     <tr><td><strong>${escapeHtml(sale.invoice_number)}</strong></td><td>${escapeHtml(sale.customer_name)}</td>
+      <td>${sale.source === 'android' ? 'Android' : sale.source === 'admin' ? 'Input admin' : 'Tidak diketahui'}</td>
       <td>${money(sale.total)}</td><td>${money(sale.returned_total)}</td><td>${money(sale.paid_amount)}</td><td>${money(sale.refund_due)}</td>
       <td>${statusBadge(sale)}</td><td>${dateTime(sale.created_at)}</td>
       <td><div class="table-actions"><button class="button secondary small" data-action="print-sale" data-id="${escapeHtml(sale.id)}">Cetak</button><button class="button secondary small" data-action="return-sale" data-id="${escapeHtml(sale.id)}" ${sale.status === 'returned' ? 'disabled' : ''}>Retur</button></div></td></tr>`);
   document.getElementById('page-content').innerHTML = `
     ${heading('Penjualan', 'Catat penjualan, pembayaran awal, dan retur barang.', '<button class="button" data-action="add" data-resource="sales">+ Penjualan</button>')}
-    <section class="panel">${table(['Invoice', 'Customer', 'Total', 'Retur', 'Dibayar', 'Refund perlu dibayar', 'Status', 'Tanggal', 'Aksi'], rows, 'Belum ada penjualan.')}</section>`;
+    <section class="panel">${table(['Invoice', 'Customer', 'Asal order', 'Total', 'Retur', 'Dibayar', 'Refund perlu dibayar', 'Status', 'Tanggal', 'Aksi'], rows, 'Belum ada penjualan.')}</section>`;
 }
 
 let returnsSearch = '';
@@ -695,6 +770,67 @@ function renderReportResults(data) {
     <section class="panel"><div class="panel-header"><h3>Produk terlaris</h3></div>${table(['Produk', 'Qty bersih', 'Penjualan'], topRows, 'Belum ada penjualan pada periode ini.')}</section>`;
 }
 
+function financialReportConfig(page) {
+  const configs = {
+    'sales-report': {
+      type: 'sales',
+      title: 'Laporan Penjualan',
+      description: 'Ringkasan faktur, retur, pembayaran, dan sisa piutang pada periode transaksi.',
+      headers: ['Tanggal', 'No. faktur', 'Customer', 'Penjualan', 'Retur', 'Dibayar', 'Sisa piutang', 'Status', 'Sumber'],
+      row: (item) => `<tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(item.invoice_number)}</td><td>${escapeHtml(item.customer_name)}</td>
+        <td>${money(item.total)}</td><td>${money(item.returned_total)}</td><td>${money(item.paid_amount)}</td><td>${money(item.due)}</td>
+        <td>${escapeHtml(item.status)}</td><td>${escapeHtml(item.source)}</td></tr>`,
+      empty: 'Belum ada transaksi penjualan pada periode ini.'
+    },
+    'receivables-report': {
+      type: 'receivables',
+      title: 'Laporan Piutang',
+      description: 'Daftar faktur dengan saldo belum tertagih, difilter berdasarkan tanggal penjualan.',
+      headers: ['Tanggal', 'No. faktur', 'Customer', 'Penjualan', 'Retur', 'Dibayar', 'Sisa piutang'],
+      row: (item) => `<tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(item.invoice_number)}</td><td>${escapeHtml(item.customer_name)}</td>
+        <td>${money(item.total)}</td><td>${money(item.returned_total)}</td><td>${money(item.paid_amount)}</td><td>${money(item.due)}</td></tr>`,
+      empty: 'Tidak ada piutang pada periode ini.'
+    },
+    'payables-report': {
+      type: 'payables',
+      title: 'Laporan Hutang',
+      description: 'Saldo hutang terkini setelah pembayaran, difilter berdasarkan tanggal pesanan pembelian.',
+      headers: ['Tanggal PO', 'No. PO', 'Supplier', 'Total PO', 'Penerimaan barang', 'Dibayar', 'Saldo hutang'],
+      row: (item) => `<tr><td>${escapeHtml(item.date)}</td><td>${escapeHtml(item.reference)}</td><td>${escapeHtml(item.supplier_name)}</td>
+        <td>${transactionMoneyFormat.format(Number(item.total))}</td><td>${escapeHtml(item.receipt_status)}</td><td>${transactionMoneyFormat.format(Number(item.paid_amount))}</td><td>${transactionMoneyFormat.format(Number(item.debt))}</td></tr>`,
+      empty: 'Belum ada pesanan pembelian pada periode ini.',
+      note: 'Saldo hutang = total PO dikurangi pembayaran yang dicatat di Terima Barang. Pembayaran lama yang belum dicatat tetap dianggap belum dibayar; saldo bukan posisi historis pada akhir periode.'
+    }
+  };
+  return configs[page];
+}
+
+async function loadFinancialReport(config, from, to) {
+  const results = document.getElementById('financial-report-results');
+  results.innerHTML = '<div class="empty">Memuat laporan...</div>';
+  const query = `from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  const data = await api(`/api/reports/${config.type}?${query}`);
+  results.innerHTML = table(config.headers, data.rows.map(config.row), config.empty);
+}
+
+async function renderFinancialReport(page) {
+  const config = financialReportConfig(page);
+  const to = new Date().toISOString().slice(0, 10);
+  const from = `${to.slice(0, 8)}01`;
+  document.getElementById('page-content').innerHTML = `
+    ${heading(config.title, config.description, `<div class="page-heading-actions"><button class="button secondary" type="button" data-action="financial-report-export" data-report="${config.type}">Export Excel</button></div>`)}
+    <section class="panel"><div class="panel-body">
+      <form class="report-filters" data-form="financial-report" data-report="${config.type}">
+        <div class="field"><label for="financial-report-from">Dari tanggal</label><input id="financial-report-from" name="from" type="date" value="${from}" required></div>
+        <div class="field"><label for="financial-report-to">Sampai tanggal</label><input id="financial-report-to" name="to" type="date" value="${to}" required></div>
+        <button class="button" type="submit">Tampilkan</button>
+      </form>
+      ${config.note ? `<p class="report-disclaimer">${escapeHtml(config.note)}</p>` : ''}
+      <div id="financial-report-results"></div>
+    </div></section>`;
+  await loadFinancialReport(config, from, to);
+}
+
 let expenseEntries = [];
 
 function renderExpenseTypes() {
@@ -703,7 +839,7 @@ function renderExpenseTypes() {
     <button class="button secondary small" data-action="delete-expense-type" data-id="${escapeHtml(type.id)}">Hapus</button>
   </div></td></tr>`);
   document.getElementById('page-content').innerHTML = `
-    ${heading('Master Biaya', 'Kelola jenis biaya untuk pencatatan biaya operasional.', '<button class="button" data-action="add-expense-type">Tambah jenis biaya</button>')}
+    ${heading('Master Biaya', 'Kelola jenis biaya untuk pencatatan biaya operasional.', '<div class="page-heading-actions"><button class="button secondary" type="button" data-action="export-excel" data-export-resource="expense-types">Export Excel</button><button class="button" data-action="add-expense-type">Tambah jenis biaya</button></div>')}
     <section class="panel">${table(['Jenis biaya', ''], rows, 'Belum ada jenis biaya.')}</section>`;
 }
 
@@ -726,10 +862,22 @@ async function renderProfitLoss() {
         <div class="field"><label for="profit-from">Dari tanggal</label><input id="profit-from" name="from" type="date" value="${from}" required></div>
         <div class="field"><label for="profit-to">Sampai tanggal</label><input id="profit-to" name="to" type="date" value="${to}" required></div>
         <button class="button" type="submit">Tampilkan</button>
+        <button class="button secondary" type="button" data-action="profit-loss-print">Cetak</button>
+        <button class="button secondary" type="button" data-action="profit-loss-pdf">PDF</button>
+        <button class="button secondary" type="button" data-action="profit-loss-export" data-format="xlsx">Excel</button>
+        <button class="button secondary" type="button" data-action="profit-loss-export" data-format="csv">CSV</button>
       </form>
       <div id="profit-results" class="empty">Memuat laporan...</div>
     </div></section>`;
   await refreshProfitLoss();
+}
+
+function requireProfitAverages(report) {
+  if (!Number.isSafeInteger(report.active_days)
+    || !Object.hasOwn(report, 'average_sales_per_day')
+    || !Object.hasOwn(report, 'average_net_profit_per_day')) {
+    throw new Error('Backend belum mendukung rata-rata harian. Perbarui dan mulai ulang backend WS Distribusi.');
+  }
 }
 
 async function refreshProfitLoss() {
@@ -737,10 +885,66 @@ async function refreshProfitLoss() {
   const query = `from=${encodeURIComponent(form.elements.from.value)}&to=${encodeURIComponent(form.elements.to.value)}`;
   document.getElementById('profit-results').textContent = 'Memuat laporan...';
   const [report, expenses] = await Promise.all([api(`/api/reports/profit-loss?${query}`), api(`/api/expenses?${query}`)]);
+  requireProfitAverages(report);
   const amount = (value) => value === null ? 'Tidak tersedia' : transactionMoneyFormat.format(Number(value));
   const rows = expenses.map((item) => `<tr><td>${escapeHtml(item.expense_date)}</td><td>${escapeHtml(item.expense_type_name || 'Belum dipilih')}</td><td>${escapeHtml(item.description || '-')}</td><td>${amount(item.amount)}</td></tr>`);
+  const daily = Array.isArray(report.daily) ? report.daily : [];
+  const dailyRows = daily.map((item) => `
+    <tr>
+      <td>${escapeHtml(item.date)}</td>
+      <td>${amount(item.sales)}</td>
+      <td>${amount(item.returns)}</td>
+      <td>${amount(item.net_sales)}</td>
+      <td>${amount(item.cost_of_sales)}</td>
+      <td>${amount(item.gross_profit)}</td>
+      <td>${amount(item.expenses)}</td>
+      <td>${amount(item.net_profit)}</td>
+    </tr>`);
+  const trendValues = daily.map((item) => Number(item.net_profit) || 0);
+  let trendChart = '<div class="empty">Belum ada data tren pada periode ini.</div>';
+  if (trendValues.length) {
+    const chartWidth = 900;
+    const chartHeight = 260;
+    const left = 42;
+    const right = 18;
+    const top = 24;
+    const bottom = 42;
+    const plotWidth = chartWidth - left - right;
+    const plotHeight = chartHeight - top - bottom;
+    const rawMin = Math.min(0, ...trendValues);
+    const rawMax = Math.max(0, ...trendValues);
+    const range = rawMax - rawMin || 1;
+    const scaleX = (index) => trendValues.length === 1 ? left + plotWidth / 2 : left + (index * plotWidth / (trendValues.length - 1));
+    const scaleY = (value) => top + ((rawMax - value) / range) * plotHeight;
+    const points = trendValues.map((value, index) => `${scaleX(index)},${scaleY(value)}`).join(' ');
+    const maxLabels = trendValues.length > 10 ? 10 : trendValues.length;
+    const labelIndexes = new Set(Array.from({ length: maxLabels }, (_, index) =>
+      Math.round(index * (trendValues.length - 1) / Math.max(1, maxLabels - 1))));
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+      const y = top + ratio * plotHeight;
+      const value = rawMax - ratio * range;
+      return `<line x1="${left}" y1="${y}" x2="${chartWidth - right}" y2="${y}" class="profit-chart-grid"></line>
+        <text x="${left - 8}" y="${y + 4}" text-anchor="end" class="profit-chart-axis">${value === 0 ? '0' : transactionMoneyFormat.format(value)}</text>`;
+    }).join('');
+    const labels = daily.map((item, index) => labelIndexes.has(index)
+      ? `<text x="${scaleX(index)}" y="${chartHeight - 12}" text-anchor="middle" class="profit-chart-axis">${escapeHtml(item.date.slice(8, 10) + '/' + item.date.slice(5, 7))}</text>`
+      : '').join('');
+    const circles = trendValues.map((value, index) =>
+      `<circle cx="${scaleX(index)}" cy="${scaleY(value)}" r="4" class="profit-chart-point">
+        <title>${escapeHtml(daily[index].date)}: ${amount(value)}</title>
+      </circle>`).join('');
+    trendChart = `
+      <div class="profit-chart-wrap">
+        <svg class="profit-chart" viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="Tren laba atau rugi bersih per hari">
+          ${grid}
+          <polyline points="${points}" class="profit-chart-line"></polyline>
+          ${circles}
+          ${labels}
+        </svg>
+      </div>`;
+  }
   document.getElementById('profit-results').innerHTML = `
-    <div class="cards">
+    <div class="cards profit-summary">
       <article class="stat-card"><span>Penjualan</span><strong>${amount(report.sales)}</strong></article>
       <article class="stat-card"><span>Retur penjualan</span><strong>${amount(report.returns)}</strong></article>
       <article class="stat-card"><span>Penjualan bersih</span><strong>${amount(report.net_sales)}</strong></article>
@@ -748,7 +952,15 @@ async function refreshProfitLoss() {
       <article class="stat-card"><span>Laba kotor</span><strong>${amount(report.gross_profit)}</strong></article>
       <article class="stat-card"><span>Biaya operasional</span><strong>${amount(report.expenses)}</strong></article>
       <article class="stat-card"><span>Laba / rugi bersih</span><strong>${amount(report.net_profit)}</strong></article>
+      <article class="stat-card"><span>Rata-rata penjualan / hari aktif</span><strong>${amount(report.average_sales_per_day)}</strong><small>${escapeHtml(report.active_days)} hari aktif</small></article>
+      <article class="stat-card"><span>Rata-rata laba / rugi bersih / hari aktif</span><strong>${amount(report.average_net_profit_per_day)}</strong><small>${escapeHtml(report.active_days)} hari aktif</small></article>
     </div>
+    <section class="panel profit-trend"><div class="panel-header"><h3>Tren laba / rugi bersih per hari</h3></div>
+      <div class="panel-body">${trendChart}</div>
+    </section>
+    <section class="panel profit-daily"><div class="panel-header"><h3>Rugi laba per hari</h3></div>
+      ${table(['Tanggal', 'Penjualan', 'Retur', 'Penjualan bersih', 'HPP bersih', 'Laba kotor', 'Biaya operasional', 'Laba / rugi bersih'], dailyRows, 'Belum ada data pada periode ini.')}
+    </section>
     <section class="panel"><div class="panel-header"><h3>Biaya operasional</h3></div>
       ${table(['Tanggal bayar', 'Jenis biaya', 'Keterangan', 'Nominal'], rows, 'Belum ada biaya pada periode ini.')}
     </section>`;
@@ -826,18 +1038,33 @@ function formFooter(label = 'Simpan') {
   return `<div class="modal-footer"><button class="button secondary" type="button" data-action="close-modal">Batal</button><button class="button" type="submit">${label}</button></div>`;
 }
 
+const masterImportTitles = { products:'Product', customers:'Customer', suppliers:'Supplier' };
+let masterImportSaving = false;
+
+function openMasterImport(resource) {
+  if (!Object.hasOwn(masterImportTitles, resource)) throw new Error('Jenis import tidak valid.');
+  const title = masterImportTitles[resource];
+  openModal(`Import ${title}`, `<form class="form-grid" data-form="master-import" data-resource="${resource}">
+    <p>Unduh template, isi sheet ${title}, lalu unggah file .xlsx maksimal 1,5 MB dan 2.000 baris. Jangan mengubah judul atau urutan kolom. Angka harus berupa nilai polos, bukan rumus.</p>
+    <p>${resource === 'customers'
+      ? 'Hanya menambah data Customer baru. Nama Customer boleh sama dan baris duplikat tetap diimport. Baris tidak valid membatalkan seluruh file. Data lama tidak ditimpa.'
+      : `Hanya menambah data baru. Duplikat ${resource === 'products' ? 'SKU atau nama Product' : `nama ${title}`} (abaikan kapital dan spasi tepi) atau baris tidak valid membatalkan seluruh file. Data lama tidak ditimpa.`}</p>
+    ${resource === 'products' ? '<p>Stok awal selalu nol. SKU kosong dibuat otomatis. Ketiga satuan wajib diisi; Nama Supplier opsional dan harus cocok dengan data supplier.</p>' : ''}
+    ${resource === 'customers' ? '<p>Nama Customer wajib. Penugasan salesman diatur terpisah melalui Register Rute.</p>' : ''}
+    <button class="button secondary" type="button" data-action="download-master-template" data-import-resource="${resource}">Unduh template Excel</button>
+    <div class="field"><label for="master-import-file">File Excel (.xlsx)</label><input id="master-import-file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required></div>
+    <div class="form-error" data-master-import-error role="alert" hidden></div>${formFooter('Import')}
+  </form>`);
+}
+
 function openEntityForm(resource, record = null) {
   if (resource === 'suppliers') {
     openSupplierForm(record);
     return;
   }
   const editing = Boolean(record?.id);
-  const activeSalesmen = state.salesmen.filter((salesman) => salesman.active);
   const fields = `
       <div class="field"><label>Nama</label><input name="name" maxlength="200" value="${escapeHtml(record?.name || '')}" required></div>
-      <div class="field"><label for="customer-salesman">Salesman *</label><select id="customer-salesman" name="salesmanId" required>
-        <option value="">Pilih salesman</option>${activeSalesmen.map((salesman) => `<option value="${escapeHtml(salesman.id)}" ${salesman.id === record?.salesman_id ? 'selected' : ''}>${escapeHtml(salesman.code)} — ${escapeHtml(salesman.name)}</option>`).join('')}
-      </select>${activeSalesmen.length ? '' : '<small>Belum ada salesman aktif. Tambahkan salesman terlebih dahulu.</small>'}</div>
       <div class="field"><label>Telepon</label><input name="phone" maxlength="32" value="${escapeHtml(record?.phone || '')}"></div>
       <div class="field"><label>Alamat</label><textarea name="address" maxlength="500">${escapeHtml(record?.address || '')}</textarea></div>
       <div class="field"><label>Latitude</label><input name="latitude" type="number" step="any" min="-90" max="90" value="${escapeHtml(record?.latitude ?? '')}"></div>
@@ -928,6 +1155,25 @@ async function openPurchaseReceiptDetails(id) {
   const items = await api(`/api/purchase-receipts/${encodeURIComponent(id)}/items`);
   const rows = items.map((item) => `<tr><td>${escapeHtml(item.product_name)}</td><td>${escapeHtml(item.quantity)} ${escapeHtml(item.uom_label)}</td><td>${money(item.unit_cost)}</td></tr>`);
   openModal('Detail penerimaan', `${table(['Produk', 'Jumlah', 'Harga beli / satuan'], rows, 'Tidak ada rincian penerimaan.')}<div class="modal-footer"><button type="button" class="button secondary" data-action="close-modal">Tutup</button></div>`);
+}
+
+async function openPurchasePaymentForm(id) {
+  const purchase = await api(`/api/purchases/${encodeURIComponent(id)}/payments`);
+  const paymentRows = purchase.payments.map((payment) => `<tr><td>${escapeHtml(payment.payment_date)}</td>
+    <td>${transactionMoneyFormat.format(Number(payment.amount))}</td><td>${escapeHtml(payment.note || '-')}</td></tr>`);
+  openModal('Pembayaran hutang supplier', `
+    <p><strong>${escapeHtml(purchase.reference)}</strong> &mdash; ${escapeHtml(purchase.supplier_name)}</p>
+    <p>Total PO: ${transactionMoneyFormat.format(Number(purchase.total))}<br>
+      Dibayar: ${transactionMoneyFormat.format(Number(purchase.paid_amount))}<br>
+      <strong>Sisa hutang: ${transactionMoneyFormat.format(Number(purchase.due))}</strong></p>
+    ${Number(purchase.due) > 0 ? `<form class="form-grid" data-form="purchase-payment" data-id="${escapeHtml(purchase.id)}">
+      <div class="form-error" data-purchase-payment-error role="alert" hidden></div>
+      <div class="field"><label for="purchase-payment-date">Tanggal pembayaran</label><input id="purchase-payment-date" name="paymentDate" type="date" value="${todayWib()}" required></div>
+      <div class="field"><label for="purchase-payment-amount">Nominal pembayaran (Rp)</label><input id="purchase-payment-amount" name="amount" type="number" min="0.01" max="${escapeHtml(purchase.due)}" step="0.01" required></div>
+      <div class="field"><label for="purchase-payment-note">Catatan (opsional)</label><input id="purchase-payment-note" name="note" maxlength="300"></div>
+      ${formFooter('Simpan pembayaran')}
+    </form>` : '<p class="badge">Lunas</p>'}
+    <h3>Riwayat pembayaran</h3>${table(['Tanggal', 'Nominal', 'Catatan'], paymentRows, 'Belum ada pembayaran dicatat.')}`);
 }
 
 let saleItems = [];
@@ -1060,13 +1306,16 @@ function renderSaleCart() {
 function updateSaleTotal() {
   saleItems.forEach((item, index) => {
     const amounts = saleProductAmounts(item);
+    const product = state.products.find((row) => row.id === item.productId);
     for (const level of saleLevels) {
       const price = document.querySelector(`[data-sale-price="${index}-${level}"]`);
-      if (price) price.textContent = amounts && amounts.prices[level] !== null ? `@ ${transactionMoneyFormat.format(amounts.prices[level] / 100)}` : '-';
+      if (price) price.textContent = amounts && amounts.prices[level] !== null
+        ? `@ ${transactionMoneyFormat.format(amounts.prices[level] / 100)}${amounts.tier?.discount_amount != null ? ' (harga awal)' : ''}`
+        : '-';
     }
     const discount = document.querySelector(`[data-sale-discount="${index}"]`);
     const subtotal = document.querySelector(`[data-sale-subtotal="${index}"]`);
-    if (discount) discount.textContent = !amounts ? '-' : !amounts.tier ? '0%' : amounts.tier.discount_amount == null ? `${amounts.tier.discount_percent}%` : `${money(amounts.tier.discount_amount)} / satuan kecil`;
+    if (discount) discount.textContent = !amounts ? '-' : !amounts.tier ? '0%' : amounts.tier.discount_amount == null ? `${amounts.tier.discount_percent}%` : `${money(amounts.tier.discount_amount)} / ${amounts.tier.minimum_quantity} ${product[`satuan_${amounts.tier.unit_level}`]}`;
     if (subtotal) subtotal.textContent = amounts ? transactionMoneyFormat.format(amounts.total / 100) : 'Periksa jumlah';
   });
   const totals = saleTotals();
@@ -1161,6 +1410,7 @@ async function submitSale(form, printRequested = false) {
   }
   const data = {
     customerId: form.elements.customerId.value,
+    source: 'admin',
     paidAmount,
     items: saleItems.flatMap((item) => saleLevels
       .filter((level) => Number(item.quantities[level]) > 0)
@@ -1270,7 +1520,13 @@ document.addEventListener('submit', async (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
   event.preventDefault();
+  if (form.dataset.form === 'rental-payment') {
+    if (form.dataset.saving === 'true') return;
+    form.dataset.saving = 'true';
+  }
   if (form.dataset.form === 'purchase' && purchaseSaving) return;
+  if (form.dataset.form === 'master-import' && masterImportSaving) return;
+  if (form.dataset.form === 'purchase-payment' && purchasePaymentSaving) return;
   if (form.dataset.form === 'sale' && saleSaving) return;
   if (form.dataset.form === 'driver' && driverSaving) return;
   if (form.dataset.form === 'salesman' && salesmanSaving) return;
@@ -1323,6 +1579,25 @@ document.addEventListener('submit', async (event) => {
       } finally {
         routeMappingSaving = false;
       }
+    } else if (form.dataset.form === 'master-import') {
+      masterImportSaving = true;
+      const notice = form.querySelector('[data-master-import-error]');
+      notice.hidden = true;
+      const file = form.querySelector('#master-import-file').files[0];
+      if (!file || !file.name.toLowerCase().endsWith('.xlsx') || !file.size || file.size > 1572864) {
+        throw new Error('Pilih file .xlsx yang tidak kosong, maksimal 1,5 MB.');
+      }
+      const encoded = await new Promise((resolve,reject)=>{
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(',')[1]);
+        reader.onerror = () => reject(new Error('File Excel tidak dapat dibaca.'));
+        reader.onabort = () => reject(new Error('Pembacaan file Excel dibatalkan.'));
+        reader.readAsDataURL(file);
+      });
+      const result = await api(`/api/${form.dataset.resource}/import`,{method:'POST',body:JSON.stringify({file:encoded})});
+      closeModal();
+      showNotice(`${result.count} ${masterImportTitles[form.dataset.resource]} berhasil diimport. Data lama tidak diubah.`);
+      await loadPage();
     } else if (form.dataset.form === 'route-mapping-import') {
       routeMappingSaving = true;
       try {
@@ -1370,6 +1645,15 @@ document.addEventListener('submit', async (event) => {
       await refreshExpenses();
     } else if (form.dataset.form === 'profit-loss') {
       await refreshProfitLoss();
+    } else if (form.dataset.form === 'rental-payment') {
+      const body = Object.fromEntries(new FormData(form));
+      const proof = form.elements.proofPhoto.files[0];
+      if (!proof) throw new Error('Bukti pembayaran wajib diunggah.');
+      body.proofPhoto = await readProductPhoto(proof);
+      body.requestId = form.dataset.requestId;
+      await api('/api/rental-payments',{method:'POST',body:JSON.stringify(body)});
+      showNotice('Bukti pembayaran terkirim dan menunggu konfirmasi Administrator.');
+      await loadPage();
     } else if (form.dataset.form === 'profile') {
       await api('/api/profile', {
         method: 'PUT',
@@ -1526,6 +1810,21 @@ document.addEventListener('submit', async (event) => {
       await loadPage();
     } else if (form.dataset.form === 'purchase') {
       await submitPurchase(form, event.submitter?.dataset.printPurchase === 'true');
+    } else if (form.dataset.form === 'purchase-payment') {
+      purchasePaymentSaving = true;
+      try {
+        await api(`/api/purchases/${encodeURIComponent(form.dataset.id)}/payments`, {
+          method: 'POST', body: JSON.stringify({
+            amount: form.elements.amount.value, paymentDate: form.elements.paymentDate.value, note: form.elements.note.value
+          })
+        });
+        purchasePaymentSaving = false;
+        closeModal();
+        showNotice('Pembayaran hutang supplier berhasil dicatat.');
+        await loadPage();
+      } finally {
+        purchasePaymentSaving = false;
+      }
     } else if (form.dataset.form === 'purchase-receipt') {
       const inputs = [...form.querySelectorAll('[data-receipt-quantity]')];
       const items = inputs.map((input) => ({ purchaseItemId: input.dataset.itemId, quantity: Number(input.value) }));
@@ -1574,6 +1873,9 @@ document.addEventListener('submit', async (event) => {
     } else if (form.dataset.form === 'reports') {
       const data = await api(`/api/reports?from=${encodeURIComponent(form.elements.from.value)}&to=${encodeURIComponent(form.elements.to.value)}`);
       renderReportResults(data);
+    } else if (form.dataset.form === 'financial-report') {
+      const config = financialReportConfig(state.page);
+      await loadFinancialReport(config, form.elements.from.value, form.elements.to.value);
     }
   } catch (error) {
     const message = error.message === 'Failed to fetch' ? 'Backend belum dapat dijangkau.' : error.message;
@@ -1635,6 +1937,14 @@ document.addEventListener('submit', async (event) => {
       const notice = form.querySelector('[data-receipt-error]');
       notice.textContent = message;
       notice.hidden = false;
+    } else if (form.dataset.form === 'master-import') {
+      const notice = form.querySelector('[data-master-import-error]');
+      notice.textContent = message;
+      notice.hidden = false;
+    } else if (form.dataset.form === 'purchase-payment') {
+      const notice = form.querySelector('[data-purchase-payment-error]');
+      notice.textContent = message;
+      notice.hidden = false;
     } else if (form.dataset.form === 'purchase') {
       purchaseFormError(message);
     } else if (form.dataset.form === 'sale') {
@@ -1643,6 +1953,8 @@ document.addEventListener('submit', async (event) => {
       showNotice(message, true);
     }
   } finally {
+    if (form.dataset.form === 'master-import') masterImportSaving = false;
+    if (form.dataset.form === 'rental-payment') delete form.dataset.saving;
     if (submitButton) submitButton.disabled = false;
   }
 });
@@ -1675,10 +1987,193 @@ document.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-action]');
   if (!button) return;
   const action = button.dataset.action;
-  if (action === 'download-route-template') {
+  if (action === 'import-master') {
+    if (!masterImportSaving) openMasterImport(button.dataset.importResource);
+    return;
+  }
+  if (action === 'toggle-theme') {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark', true);
+    return;
+  }
+  if (action === 'export-customers') {
     button.disabled = true;
     try {
-      const response = await fetch(`${apiBaseUrl}/api/route-mappings/template`, { credentials: 'include' });
+      const response = await fetch(`${apiBaseUrl}/api/customers/export`, { credentials: 'include' });
+      if (!response.ok) {
+        const payload = await response.json();
+        throw new Error(payload.error || 'Data customer tidak dapat diekspor.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'data-customer.xlsx';
+      link.click();
+      URL.revokeObjectURL(url);
+      showNotice('Data customer berhasil diekspor ke Excel.');
+    } catch (error) {
+      showNotice(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  if (action === 'export-excel') {
+    const exports = {
+      suppliers: { filename: 'data-supplier.xlsx', label: 'Supplier' },
+      drivers: { filename: 'data-driver.xlsx', label: 'Driver' },
+      salesmen: { filename: 'data-salesman.xlsx', label: 'Salesman' },
+      uom: { filename: 'data-uom.xlsx', label: 'UOM' },
+      'expense-types': { filename: 'master-biaya.xlsx', label: 'Master biaya' },
+      'discount-tiers': { filename: 'strata-diskon.xlsx', label: 'Strata diskon' }
+    };
+    const resource = button.dataset.exportResource;
+    if (!Object.hasOwn(exports, resource)) return;
+    const config = exports[resource];
+    button.disabled = true;
+    try {
+      const response = await fetch(`${apiBaseUrl}/api/${resource}/export`, { credentials: 'include' });
+      if (!response.ok) {
+        const payload = await response.json();
+        throw new Error(payload.error || `${config.label} tidak dapat diekspor.`);
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = config.filename;
+      link.click();
+      URL.revokeObjectURL(url);
+      showNotice(`${config.label} berhasil diekspor ke Excel.`);
+    } catch (error) {
+      showNotice(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  if (action === 'financial-report-export') {
+    const config = Object.values({
+      'sales-report': financialReportConfig('sales-report'),
+      'receivables-report': financialReportConfig('receivables-report'),
+      'payables-report': financialReportConfig('payables-report')
+    }).find((item) => item.type === button.dataset.report);
+    const form = document.querySelector('[data-form="financial-report"]');
+    if (!config || !form) return;
+    button.disabled = true;
+    try {
+      const query = `from=${encodeURIComponent(form.elements.from.value)}&to=${encodeURIComponent(form.elements.to.value)}`;
+      const response = await fetch(`${apiBaseUrl}/api/reports/${config.type}/export?${query}`, { credentials: 'include' });
+      if (!response.ok) {
+        const payload = await response.json();
+        throw new Error(payload.error || 'Laporan tidak dapat diekspor.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `laporan-${config.type}-${form.elements.from.value}-${form.elements.to.value}.xlsx`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showNotice(`${config.title} berhasil diekspor ke Excel.`);
+    } catch (error) {
+      showNotice(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  if (action === 'profit-loss-export') {
+    const form = document.querySelector('[data-form="profit-loss"]');
+    if (!form) return;
+    const format = button.dataset.format;
+    button.disabled = true;
+    try {
+      const query = `from=${encodeURIComponent(form.elements.from.value)}&to=${encodeURIComponent(form.elements.to.value)}&format=${encodeURIComponent(format)}`;
+      const response = await fetch(`${apiBaseUrl}/api/reports/profit-loss/export?${query}`, { credentials: 'include' });
+      if (!response.ok) {
+        const payload = await response.json();
+        throw new Error(payload.error || 'Laporan tidak dapat diekspor.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `laporan-rugi-laba-${form.elements.from.value}-${form.elements.to.value}.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showNotice(`Laporan berhasil diekspor ke ${format.toUpperCase()}.`);
+    } catch (error) {
+      showNotice(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  if (action === 'profit-loss-print' || action === 'profit-loss-pdf') {
+    const form = document.querySelector('[data-form="profit-loss"]');
+    if (!form) return;
+    const query = `from=${encodeURIComponent(form.elements.from.value)}&to=${encodeURIComponent(form.elements.to.value)}`;
+    try {
+      button.disabled = true;
+      const [report, expenses] = await Promise.all([
+        api(`/api/reports/profit-loss?${query}`),
+        api(`/api/expenses?${query}`)
+      ]);
+      requireProfitAverages(report);
+      const formatAmount = (value) => transactionMoneyFormat.format(Number(value || 0));
+      const expenseRows = expenses.map((item) =>
+        `<tr><td>${escapeHtml(item.expense_date)}</td><td>${escapeHtml(item.expense_type_name || 'Belum dipilih')}</td><td>${escapeHtml(item.description || '-')}</td><td class="amount">${formatAmount(item.amount)}</td></tr>`).join('');
+      const dailyRows = (report.daily || []).map((item) =>
+        `<tr><td>${escapeHtml(item.date)}</td><td class="amount">${formatAmount(item.sales)}</td><td class="amount">${formatAmount(item.returns)}</td><td class="amount">${formatAmount(item.net_sales)}</td><td class="amount">${formatAmount(item.cost_of_sales)}</td><td class="amount">${formatAmount(item.gross_profit)}</td><td class="amount">${formatAmount(item.expenses)}</td><td class="amount">${formatAmount(item.net_profit)}</td></tr>`).join('');
+      const printWindow = window.open('', '_blank', 'width=1100,height=800');
+      if (!printWindow) throw new Error('Izinkan popup agar laporan dapat dicetak atau disimpan sebagai PDF.');
+      printWindow.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan Rugi Laba ${escapeHtml(form.elements.from.value)} - ${escapeHtml(form.elements.to.value)}</title>
+        <style>
+          @page{size:A4 landscape;margin:10mm}
+          body{margin:0;font:11px Arial,sans-serif;color:#1c2924}
+          h1{font-size:19px;margin:0 0 4px}
+          .period{margin:0 0 10px;color:#64736f}
+          .summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:10px}
+          .summary div{border:1px solid #ccd6cf;padding:6px;min-width:0}
+          .summary span{display:block;color:#64736f;font-size:10px}
+          .summary strong{display:block;margin-top:4px;font-size:12px;overflow-wrap:anywhere}
+          .active-days{margin:0 0 8px}
+          h2{font-size:14px;margin:10px 0 4px;break-after:avoid}
+          table{width:100%;border-collapse:collapse;margin:4px 0 10px}
+          thead{display:table-header-group}
+          tr{break-inside:avoid}
+          th,td{border:1px solid #aab6ae;padding:3px;text-align:left;overflow-wrap:anywhere}
+          th{background:#eef3ef}
+          .amount{text-align:right}
+        </style></head><body>
+        <h1>Laporan Rugi Laba</h1><p class="period">Periode ${escapeHtml(form.elements.from.value)} sampai ${escapeHtml(form.elements.to.value)}</p>
+        <div class="summary">
+          <div><span>Penjualan</span><strong>${formatAmount(report.sales)}</strong></div><div><span>Retur penjualan</span><strong>${formatAmount(report.returns)}</strong></div>
+          <div><span>Penjualan bersih</span><strong>${formatAmount(report.net_sales)}</strong></div><div><span>HPP bersih</span><strong>${formatAmount(report.cost_of_sales)}</strong></div>
+          <div><span>Laba kotor</span><strong>${formatAmount(report.gross_profit)}</strong></div><div><span>Biaya operasional</span><strong>${formatAmount(report.expenses)}</strong></div>
+          <div><span>Laba / rugi bersih</span><strong>${formatAmount(report.net_profit)}</strong></div>
+          <div><span>Rata-rata penjualan / hari aktif</span><strong>${report.average_sales_per_day === null ? 'Tidak tersedia' : formatAmount(report.average_sales_per_day)}</strong></div>
+          <div><span>Rata-rata laba / rugi bersih / hari aktif</span><strong>${report.average_net_profit_per_day === null ? 'Tidak tersedia' : formatAmount(report.average_net_profit_per_day)}</strong></div>
+        </div>
+        <p class="active-days">Hari aktif: ${escapeHtml(report.active_days)} (ada penjualan, retur, atau biaya).</p>
+        <section class="section"><h2>Rugi laba per hari</h2><table><thead><tr><th>Tanggal</th><th class="amount">Penjualan</th><th class="amount">Retur</th><th class="amount">Penjualan bersih</th><th class="amount">HPP bersih</th><th class="amount">Laba kotor</th><th class="amount">Biaya operasional</th><th class="amount">Laba / rugi bersih</th></tr></thead><tbody>${dailyRows || '<tr><td colspan="8">Belum ada data.</td></tr>'}</tbody></table></section>
+        <section class="section"><h2>Biaya operasional</h2><table><thead><tr><th>Tanggal bayar</th><th>Jenis biaya</th><th>Keterangan</th><th class="amount">Nominal</th></tr></thead><tbody>${expenseRows || '<tr><td colspan="4">Belum ada biaya.</td></tr>'}</tbody></table></section>
+        </body></html>`);
+      printWindow.document.close();
+      printWindow.focus();
+      printWindow.print();
+    } catch (error) {
+      showNotice(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+    return;
+  }
+  if (action === 'download-route-template' || action === 'download-master-template') {
+    button.disabled = true;
+    try {
+      const resource = button.dataset.importResource;
+      if (action === 'download-master-template' && !Object.hasOwn(masterImportTitles, resource)) throw new Error('Jenis template tidak valid.');
+      const path = action === 'download-route-template' ? '/api/route-mappings/template' : `/api/${resource}/import-template`;
+      const response = await fetch(`${apiBaseUrl}${path}`, { credentials: 'include' });
       if (!response.ok) {
         const payload = await response.json();
         throw new Error(payload.error || 'Template tidak dapat diunduh.');
@@ -1686,11 +2181,15 @@ document.addEventListener('click', async (event) => {
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'template-register-rute.xlsx';
+      link.download = action === 'download-route-template' ? 'template-register-rute.xlsx' : `template-import-${masterImportTitles[resource].toLowerCase()}.xlsx`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (error) {
-      showNotice(error.message, true);
+      const notice = document.querySelector('[data-master-import-error]');
+      if (action === 'download-master-template' && notice) {
+        notice.textContent = error.message;
+        notice.hidden = false;
+      } else showNotice(error.message, true);
     } finally {
       button.disabled = false;
     }
@@ -1971,9 +2470,10 @@ document.addEventListener('click', async (event) => {
     setGroupOpen(id, !document.getElementById(id).classList.contains('open'));
     return;
   }
-  if (action === 'receive-purchase' || action === 'view-purchase-receipt') {
+  if (action === 'receive-purchase' || action === 'view-purchase-receipt' || action === 'purchase-payment') {
     try {
       if (action === 'receive-purchase') await openPurchaseReceiptForm(button.dataset.id);
+      else if (action === 'purchase-payment') await openPurchasePaymentForm(button.dataset.id);
       else await openPurchaseReceiptDetails(button.dataset.id);
     } catch (error) {
       showNotice(error.message, true);
@@ -1996,7 +2496,7 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (action === 'close-modal') {
-    if (!purchaseSaving && !saleSaving && !driverSaving && !salesmanSaving && !routeMappingSaving && !opnameSaving && !returnSaving && !trackingStoreSaving) closeModal();
+    if (!masterImportSaving && !purchaseSaving && !purchasePaymentSaving && !saleSaving && !driverSaving && !salesmanSaving && !routeMappingSaving && !opnameSaving && !returnSaving && !trackingStoreSaving) closeModal();
   } else if (action === 'logout') {
     try {
       await api('/api/logout', { method: 'POST' });
@@ -2042,7 +2542,9 @@ document.addEventListener('click', async (event) => {
 
 document.addEventListener('input', (event) => {
   const input = event.target;
-  if (input.id === 'sale-search') {
+  if (input.id === 'discount-minimum') {
+    updateDiscountForm();
+  } else if (input.id === 'sale-search') {
     renderTransactionCatalog('sale', saleCategory, 'price');
   } else if (input.dataset && 'opnameCount' in input.dataset) {
     updateOpnameDifference(input.closest('[data-opname-row]'));
@@ -2056,14 +2558,15 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const input = event.target;
-  if (input.id === 'discount-scope' || input.id === 'discount-type') updateDiscountForm();
+  if (input.id === 'discount-scope' || input.id === 'discount-type' || input.id === 'discount-unit') updateDiscountForm();
   if (input.id !== 'discount-product') return;
   const product = state.products.find((row) => row.id === input.value);
   document.getElementById('discount-unit').innerHTML = product ? productUnitOptions(product, 'kecil') : '<option value="">Pilih produk terlebih dahulu</option>';
+  updateDiscountForm();
 });
 
 document.getElementById('modal-backdrop').addEventListener('click', (event) => {
-  if (event.target.id === 'modal-backdrop' && !purchaseSaving && !saleSaving && !driverSaving && !salesmanSaving && !routeMappingSaving && !opnameSaving && !trackingStoreSaving) closeModal();
+  if (event.target.id === 'modal-backdrop' && !masterImportSaving && !purchaseSaving && !purchasePaymentSaving && !saleSaving && !driverSaving && !salesmanSaving && !routeMappingSaving && !opnameSaving && !trackingStoreSaving) closeModal();
 });
 
 initialize();

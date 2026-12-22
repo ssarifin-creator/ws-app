@@ -12,9 +12,14 @@ const discountCalculation = require('../frontend/public/discount-calculation.js'
 const app = express();
 const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:8081';
 const pool = process.env.DATABASE_URL
-  ? new Pool({ connectionString: process.env.DATABASE_URL })
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      options: '-c search_path=ws_dist,public'
+    })
   : null;
 const SESSION_COOKIE = 'ws_dist_session';
+const { createRegistry, registerPublicAgentRoute } = require('../../shared/agent-registry.cjs');
+const agentRegistry = createRegistry({ Pool, pool });
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const MAX_INTEGER = 2147483647;
 const MAX_AMOUNT_CENTS = 99999999999999;
@@ -45,7 +50,13 @@ app.use('/api/products', express.json({ limit: '3mb' }));
 app.use('/api/drivers', express.json({ limit: '3mb' }));
 app.use('/api/salesmen', express.json({ limit: '3mb' }));
 app.use('/api/route-mappings/import', express.json({ limit: '3mb' }));
+for (const resource of ['products', 'customers', 'suppliers']) {
+  app.post(`/api/${resource}/import`, express.json({ limit: '3mb' }));
+}
+app.post('/api/agents/register', express.json({ limit: '3mb' }));
+app.post('/api/rental-payments', express.json({ limit: '3mb' }));
 app.use(express.json({ limit: '1mb' }));
+registerPublicAgentRoute({ app, registry: agentRegistry, asyncRoute });
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -119,11 +130,29 @@ function validateEmail(value) {
 }
 
 function validateDistributorInput(body) {
+  const appStatus = typeof body?.stApp === 'string' ? body.stApp.trim().toLowerCase() : '';
+  if (appStatus && !['trial', 'berlangganan'].includes(appStatus)) {
+    throw httpError(400, 'Status aplikasi tidak valid.');
+  }
+  let trialDate = typeof body?.tglTrial === 'string' ? body.tglTrial.trim() : '';
+  if (trialDate) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trialDate)) {
+      throw httpError(400, 'Tanggal trial tidak valid.');
+    }
+    const parsed = new Date(`${trialDate}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== trialDate) {
+      throw httpError(400, 'Tanggal trial tidak valid.');
+    }
+  } else {
+    trialDate = null;
+  }
   return {
     name: validateText(body?.distributorName, 'Nama distributor', 200),
     address: validateText(body?.address || '', 'Alamat', 500, false),
     owner: validateText(body?.owner || '', 'Owner', 200, false),
-    phone: validateText(body?.phone || '', 'Nomor telepon', 32, false)
+    phone: validateText(body?.phone || '', 'Nomor telepon', 32, false),
+    appStatus: appStatus || null,
+    trialDate
   };
 }
 
@@ -567,6 +596,17 @@ async function migratePurchaseReceipts() {
       );
       CREATE INDEX IF NOT EXISTS purchase_receipts_dist_purchase_idx ON purchase_receipts (dist_id, purchase_id);
       CREATE INDEX IF NOT EXISTS purchase_receipt_items_dist_receipt_idx ON purchase_receipt_items (dist_id, receipt_id);
+      CREATE TABLE IF NOT EXISTS purchase_payments (
+        id UUID PRIMARY KEY,
+        dist_id UUID NOT NULL REFERENCES distributor(kode_dist),
+        purchase_id UUID NOT NULL,
+        amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+        payment_date DATE NOT NULL,
+        note TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        FOREIGN KEY (dist_id, purchase_id) REFERENCES purchases (dist_id, id)
+      );
+      CREATE INDEX IF NOT EXISTS purchase_payments_dist_purchase_idx ON purchase_payments (dist_id, purchase_id);
     `);
     const { rows } = await client.query("SELECT 1 FROM pg_constraint WHERE conrelid='ws_dist.purchase_items'::regclass AND conname='purchase_items_received_quantity_check'");
     if (!rows.length) {
@@ -587,13 +627,21 @@ async function ensureSchema() {
   if (!schemaInitialization) {
     schemaInitialization = (async () => {
       await pool.query(`
+      CREATE SCHEMA IF NOT EXISTS ws_dist;
       CREATE TABLE IF NOT EXISTS distributor (
         kode_dist UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         nama_dist TEXT NOT NULL,
         alamat TEXT,
         owner TEXT,
-        no_telp TEXT
+        no_telp TEXT,
+        st_app TEXT,
+        tgl_trial DATE
       )`);
+      await pool.query(`
+        ALTER TABLE distributor ADD COLUMN IF NOT EXISTS st_app TEXT;
+        ALTER TABLE distributor ADD COLUMN IF NOT EXISTS tgl_trial DATE;
+        ALTER TABLE distributor ADD COLUMN IF NOT EXISTS referral_code TEXT;
+      `);
       await migrateDistributorCode();
       await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
@@ -609,10 +657,16 @@ async function ensureSchema() {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         expires_at TIMESTAMPTZ NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS uom (
+      CREATE TABLE IF NOT EXISTS public.uom (
         uom VARCHAR(32) PRIMARY KEY,
         keterangan TEXT NOT NULL DEFAULT '',
         CHECK (BTRIM(uom) <> '')
+      );
+      CREATE TABLE IF NOT EXISTS public.product (
+        sku TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        barcode TEXT,
+        image_url TEXT
       );
       CREATE TABLE IF NOT EXISTS products (
         id UUID PRIMARY KEY,
@@ -679,6 +733,7 @@ async function ensureSchema() {
         id UUID PRIMARY KEY,
         invoice_number TEXT NOT NULL UNIQUE,
         customer_id UUID REFERENCES customers(id) ON DELETE SET NULL,
+        source TEXT NOT NULL DEFAULT 'admin' CHECK (source IN ('android', 'admin')),
         total NUMERIC(14, 2) NOT NULL CHECK (total >= 0),
         paid_amount NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
         returned_total NUMERIC(14, 2) NOT NULL DEFAULT 0 CHECK (returned_total >= 0),
@@ -686,6 +741,12 @@ async function ensureSchema() {
           CHECK (status IN ('unpaid', 'partial', 'paid', 'partially_returned', 'returned')),
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+      ALTER TABLE sales ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'admin';
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='sales'::regclass AND conname='sales_source_check') THEN
+          ALTER TABLE sales ADD CONSTRAINT sales_source_check CHECK (source IN ('android', 'admin'));
+        END IF;
+      END $$;
       CREATE TABLE IF NOT EXISTS sale_items (
         id UUID PRIMARY KEY,
         sale_id UUID NOT NULL REFERENCES sales(id) ON DELETE CASCADE,
@@ -753,19 +814,7 @@ async function ensureSchema() {
         ALTER TABLE salesmen ADD COLUMN IF NOT EXISTS license_expires DATE;
         ALTER TABLE salesmen ADD COLUMN IF NOT EXISTS image_url TEXT;
         ALTER TABLE salesmen ADD COLUMN IF NOT EXISTS password_hash TEXT;
-        ALTER TABLE customers ADD COLUMN IF NOT EXISTS salesman_id UUID;
-        DO $$ BEGIN
-          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='customers'::regclass
-            AND conname='customers_dist_salesman_fk') THEN
-            ALTER TABLE customers ADD CONSTRAINT customers_dist_salesman_fk
-              FOREIGN KEY (dist_id, salesman_id) REFERENCES salesmen(dist_id, id);
-          END IF;
-          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='customers'::regclass
-            AND conname='customers_salesman_required_check') THEN
-            ALTER TABLE customers ADD CONSTRAINT customers_salesman_required_check
-              CHECK (salesman_id IS NOT NULL) NOT VALID;
-          END IF;
-        END $$;
+        ALTER TABLE customers DROP COLUMN IF EXISTS salesman_id;
         CREATE TABLE IF NOT EXISTS drivers (
           id UUID PRIMARY KEY,
           dist_id UUID NOT NULL REFERENCES distributor(kode_dist),
@@ -864,7 +913,17 @@ async function ensureSchema() {
           FOREIGN KEY (dist_id, supervisor_id) REFERENCES drivers(dist_id, id),
           FOREIGN KEY (dist_id, visited_by) REFERENCES drivers(dist_id, id)
         );
+        ALTER TABLE tracking_stores ADD COLUMN IF NOT EXISTS customer_id UUID;
+        DO $$ BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='tracking_stores_customer_fk'
+            AND conrelid='tracking_stores'::regclass) THEN
+            ALTER TABLE tracking_stores ADD CONSTRAINT tracking_stores_customer_fk
+              FOREIGN KEY (dist_id, customer_id) REFERENCES customers(dist_id, id);
+          END IF;
+        END $$;
         CREATE INDEX IF NOT EXISTS tracking_stores_supervisor_idx ON tracking_stores(dist_id, supervisor_id, created_at DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS tracking_stores_pending_customer_uidx
+          ON tracking_stores(dist_id, customer_id) WHERE visited_at IS NULL AND customer_id IS NOT NULL;
         CREATE TABLE IF NOT EXISTS deliveries (
           id UUID PRIMARY KEY,
           dist_id UUID NOT NULL REFERENCES distributor(kode_dist),
@@ -1056,6 +1115,7 @@ function createSession(user, res) {
     email: user.email,
     distId: user.dist_id,
     distributorName: user.nama_dist,
+    passwordHash: user.password_hash,
     role: 'admin',
     expiresAt
   });
@@ -1086,18 +1146,38 @@ function createMobileSession(user, role, res) {
   };
 }
 
-function requireAdmin(req, res, next) {
-  const session = readSession(req);
-  if (!session || session.role !== 'admin') {
-    clearSessionCookie(res);
-    return res.status(401).json({ error: 'Silakan login kembali.' });
-  }
-  req.user = session;
-  next();
+async function validAdminSession(session, req) {
+  const { rowCount } = await pool.query(
+    'SELECT 1 FROM users WHERE id=$1 AND dist_id=$2 AND password_hash=$3 AND email=$4',
+    [session.id, session.distId, session.passwordHash, session.email]
+  );
+  if (!rowCount) sessions.delete(sessionCookieValue(req).split('.')[0]);
+  return rowCount > 0;
 }
+
+const requireAdmin = async (req, res, next) => {
+  try {
+    const session = readSession(req);
+    if (!session || session.role !== 'admin' || !(await validAdminSession(session, req))) {
+      clearSessionCookie(res);
+      return res.status(401).json({ error: 'Silakan login kembali.' });
+    }
+    req.user = session;
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
 
 function asyncRoute(handler) {
   return (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+}
+
+async function sendXlsx(res, workbook, filename) {
+  const buffer = await workbook.xlsx.writeBuffer();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(Buffer.from(buffer));
 }
 
 const requireDriver = asyncRoute(async (req, res, next) => {
@@ -1229,8 +1309,24 @@ app.get('/api/health', (req, res) => res.json({ databaseConfigured: Boolean(pool
 
 app.get('/api/uom', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
-  const { rows } = await pool.query('SELECT uom, keterangan FROM uom ORDER BY uom');
+  const { rows } = await pool.query('SELECT uom, keterangan FROM public.uom ORDER BY uom');
   res.json(rows);
+}));
+
+app.get('/api/uom/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const { rows } = await pool.query('SELECT uom, keterangan FROM public.uom ORDER BY uom');
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const sheet = workbook.addWorksheet('UOM');
+  sheet.addRow(['UOM', 'Keterangan']);
+  rows.forEach((row) => sheet.addRow([row.uom, row.keterangan || '']));
+  sheet.getRow(1).font = { bold: true };
+  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  sheet.getRow(1).alignment = { horizontal: 'center' };
+  sheet.columns = [{ width: 24 }, { width: 48 }];
+  sheet.autoFilter = { from: 'A1', to: 'B1' };
+  await sendXlsx(res, workbook, 'data-uom.xlsx');
 }));
 
 app.post('/api/uom', requireAdmin, asyncRoute(async (req, res) => {
@@ -1238,7 +1334,7 @@ app.post('/api/uom', requireAdmin, asyncRoute(async (req, res) => {
   const uom = validateText(typeof req.body?.uom === 'string' ? req.body.uom.toUpperCase() : req.body?.uom, 'UOM', 32);
   const keterangan = req.body?.keterangan ?? '';
   if (typeof keterangan !== 'string') throw httpError(400, 'Keterangan tidak valid.');
-  const { rows } = await pool.query('INSERT INTO uom (uom, keterangan) VALUES ($1, $2) RETURNING uom, keterangan', [uom, keterangan.trim()]);
+  const { rows } = await pool.query('INSERT INTO public.uom (uom, keterangan) VALUES ($1, $2) RETURNING uom, keterangan', [uom, keterangan.trim()]);
   res.status(201).json(rows[0]);
 }));
 
@@ -1248,7 +1344,7 @@ app.put('/api/uom', requireAdmin, asyncRoute(async (req, res) => {
   if (typeof uom !== 'string' || !uom.trim() || uom.length > 32) throw httpError(400, 'UOM tidak valid.');
   if (req.body?.uom !== undefined && req.body.uom !== uom) throw httpError(400, 'Kode UOM tidak dapat diubah.');
   if (typeof req.body?.keterangan !== 'string') throw httpError(400, 'Keterangan tidak valid.');
-  const { rows } = await pool.query('UPDATE uom SET keterangan=$2 WHERE uom=$1 RETURNING uom, keterangan', [uom, req.body.keterangan.trim()]);
+  const { rows } = await pool.query('UPDATE public.uom SET keterangan=$2 WHERE uom=$1 RETURNING uom, keterangan', [uom, req.body.keterangan.trim()]);
   if (!rows.length) throw httpError(404, 'UOM tidak ditemukan.');
   res.json(rows[0]);
 }));
@@ -1279,8 +1375,8 @@ app.post('/api/setup', asyncRoute(async (req, res) => {
     if (!distributorRows.length) throw httpError(500, 'Distributor awal belum tersedia.');
     const distId = distributorRows[0].kode_dist;
     await client.query(
-      'UPDATE distributor SET nama_dist=$2, alamat=$3, owner=$4, no_telp=$5 WHERE kode_dist=$1',
-      [distId, distributor.name, distributor.address || null, distributor.owner || null, distributor.phone || null]
+      'UPDATE distributor SET nama_dist=$2, alamat=$3, owner=$4, no_telp=$5, st_app=$6, tgl_trial=$7 WHERE kode_dist=$1',
+      [distId, distributor.name, distributor.address || null, distributor.owner || null, distributor.phone || null, distributor.appStatus, distributor.trialDate]
     );
     const id = crypto.randomUUID();
     const { rows } = await client.query(
@@ -1290,7 +1386,7 @@ app.post('/api/setup', asyncRoute(async (req, res) => {
       [id, distId, email, passwordHash]
     );
     await client.query('COMMIT');
-    res.status(201).json(createSession(rows[0], res));
+    res.status(201).json(createSession({ ...rows[0], password_hash: passwordHash }, res));
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -1304,14 +1400,15 @@ app.post('/api/register', asyncRoute(async (req, res) => {
   const email = validateEmail(req.body?.email);
   const password = validatePassword(req.body?.password);
   const distributor = validateDistributorInput(req.body);
+  const referralCode = await agentRegistry.referral(req.body?.referralCode);
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const distId = crypto.randomUUID();
     await client.query(
-      'INSERT INTO distributor (kode_dist, nama_dist, alamat, owner, no_telp) VALUES ($1, $2, $3, $4, $5)',
-      [distId, distributor.name, distributor.address || null, distributor.owner || null, distributor.phone || null]
+      'INSERT INTO distributor (kode_dist, nama_dist, alamat, owner, no_telp, st_app, tgl_trial, referral_code) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [distId, distributor.name, distributor.address || null, distributor.owner || null, distributor.phone || null, distributor.appStatus, distributor.trialDate, referralCode]
     );
     const id = crypto.randomUUID();
     const { rows } = await client.query(
@@ -1321,7 +1418,7 @@ app.post('/api/register', asyncRoute(async (req, res) => {
       [id, distId, email, passwordHash]
     );
     await client.query('COMMIT');
-    res.status(201).json(createSession(rows[0], res));
+    res.status(201).json(createSession({ ...rows[0], password_hash: passwordHash }, res));
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -1469,18 +1566,29 @@ app.post('/api/logout', (req, res) => {
   res.sendStatus(204);
 });
 
-app.get('/api/session', (req, res) => {
+app.get('/api/session', asyncRoute(async (req, res) => {
   const session = readSession(req);
   if (!session) return res.json({ authenticated: false });
+  if (session.role === 'admin' && !(await validAdminSession(session, req))) {
+    clearSessionCookie(res);
+    return res.json({ authenticated: false });
+  }
   res.json({
     authenticated: true,
     user: { id: session.id, email: session.email, distributorName: session.distributorName }
   });
+}));
+
+require('../../shared/rental-payments.cjs').registerClientRentalRoutes({
+  app, registry: agentRegistry, pool, product: 'dist', authenticate: requireAdmin,
+  clientId: req => req.user.distId, wrap: asyncRoute
 });
 
 app.get('/api/profile', requireAdmin, asyncRoute(async (req, res) => {
   const { rows } = await pool.query(
-    'SELECT nama_dist, alamat, owner, no_telp FROM distributor WHERE kode_dist=$1',
+    `SELECT nama_dist, alamat, owner, no_telp, st_app,
+      to_char(tgl_trial, 'YYYY-MM-DD') AS tgl_trial
+      FROM distributor WHERE kode_dist=$1`,
     [req.user.distId]
   );
   if (!rows.length) throw httpError(404, 'Profil tidak ditemukan.');
@@ -1489,15 +1597,17 @@ app.get('/api/profile', requireAdmin, asyncRoute(async (req, res) => {
     distributorName: rows[0].nama_dist,
     address: rows[0].alamat || '',
     owner: rows[0].owner || '',
-    phone: rows[0].no_telp || ''
+    phone: rows[0].no_telp || '',
+    stApp: rows[0].st_app || '',
+    tglTrial: rows[0].tgl_trial || ''
   });
 }));
 
 app.put('/api/profile', requireAdmin, asyncRoute(async (req, res) => {
   const data = validateDistributorInput(req.body);
   await pool.query(
-    'UPDATE distributor SET nama_dist=$2, alamat=$3, owner=$4, no_telp=$5 WHERE kode_dist=$1',
-    [req.user.distId, data.name, data.address || null, data.owner || null, data.phone || null]
+    'UPDATE distributor SET nama_dist=$2, alamat=$3, owner=$4, no_telp=$5, st_app=$6, tgl_trial=$7 WHERE kode_dist=$1',
+    [req.user.distId, data.name, data.address || null, data.owner || null, data.phone || null, data.appStatus, data.trialDate]
   );
   req.user.distributorName = data.name;
   res.json({ ok: true });
@@ -1560,10 +1670,56 @@ app.get('/api/products', requireAdmin, asyncRoute(async (req, res) => {
   res.json(rows);
 }));
 
-async function generateProductSku(distId) {
+app.get('/api/products/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const { rows } = await pool.query(`
+    SELECT p.sku, p.name, p.category, p.qty_besar, p.qty_tengah, p.qty_kecil,
+      ps.satuan_besar, ps.satuan_tengah, ps.satuan_kecil, ps.konv1, ps.konv2,
+      p.cost, p.price, p.reorder_level,
+      (p.qty_besar::BIGINT * ps.konv1 * ps.konv2
+        + p.qty_tengah::BIGINT * ps.konv2 + p.qty_kecil) AS stock_small
+    FROM products p JOIN product_satuan ps ON ps.dist_id=p.dist_id AND ps.kode_product=p.sku
+    WHERE p.dist_id=$1 AND p.active
+    ORDER BY p.name
+  `, [req.user.distId]);
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const sheet = workbook.addWorksheet('Produk dan Stok');
+  sheet.addRow([
+    'SKU', 'Nama Produk', 'Kategori', 'Qty Besar', 'Satuan Besar',
+    'Qty Tengah', 'Satuan Tengah', 'Qty Kecil', 'Satuan Kecil',
+    'Konv. 1', 'Konv. 2', 'Modal / Satuan Kecil',
+    'Harga / Satuan Kecil', 'Batas Stok Minimum', 'Total Stok Kecil'
+  ]);
+  rows.forEach((row) => sheet.addRow([
+    row.sku, row.name, row.category || '',
+    Number(row.qty_besar), row.satuan_besar,
+    Number(row.qty_tengah), row.satuan_tengah,
+    Number(row.qty_kecil), row.satuan_kecil,
+    Number(row.konv1), Number(row.konv2),
+    Number(row.cost), Number(row.price),
+    Number(row.reorder_level), Number(row.stock_small)
+  ]));
+  sheet.getRow(1).font = { bold: true };
+  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  sheet.getRow(1).alignment = { horizontal: 'center' };
+  sheet.columns.forEach((column) => { column.width = 20; });
+  sheet.columns.forEach((column, index) => {
+    if (index >= 11 && index <= 13) column.numFmt = '#,##0.00';
+  });
+  sheet.autoFilter = { from: 'A1', to: 'O1' };
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', 'attachment; filename="produk-dan-stok.xlsx"');
+  res.send(Buffer.from(buffer));
+}));
+
+async function generateProductSku(distId, database = pool) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const sku = `DS-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
-    const { rowCount } = await pool.query('SELECT 1 FROM products WHERE dist_id=$1 AND sku=$2', [distId, sku]);
+    const { rowCount } = await database.query('SELECT 1 FROM products WHERE dist_id=$1 AND sku=$2', [distId, sku]);
     if (!rowCount) return sku;
   }
   throw httpError(503, 'Kode produk tidak dapat dibuat. Silakan coba lagi.');
@@ -1575,37 +1731,48 @@ app.get('/api/products/new-sku', requireAdmin, asyncRoute(async (req, res) => {
   res.json({ sku: await generateProductSku(req.user.distId) });
 }));
 
+function newProductInput(body) {
+  const name = validateText(body?.name, 'Nama produk', 200);
+  const sku = validateText(body?.sku, 'SKU', 64, false);
+  const satuanBesar = validateText(body?.satuanBesar, 'Satuan besar', 32);
+  const satuanTengah = validateText(body?.satuanTengah, 'Satuan tengah', 32);
+  const satuanKecil = validateText(body?.satuanKecil, 'Satuan kecil', 32);
+  const konv1 = positiveInteger(body?.konv1, 'Konversi tengah');
+  const konv2 = positiveInteger(body?.konv2, 'Konversi kecil');
+  const cost = productAmount(body?.cost ?? 0, 'Harga beli');
+  const price = productAmount(body?.price ?? 0, 'Harga jual');
+  const details = validateProductDetails(body);
+  const reorderLevel = Number(body?.reorderLevel ?? 5);
+  if (!Number.isSafeInteger(reorderLevel) || reorderLevel < 0 || reorderLevel > MAX_INTEGER) throw httpError(400, 'Batas stok minimum tidak valid.');
+  return { name,sku,satuanBesar,satuanTengah,satuanKecil,konv1,konv2,cost,price,reorderLevel,...details };
+}
+
+async function insertProduct(client, distId, data) {
+  const sku = data.sku || await generateProductSku(distId, client);
+  await validateProductSupplier(client, data.supplierId, distId);
+  const { rows } = await client.query(
+    `INSERT INTO products (id, dist_id, sku, name, unit, cost, price, reorder_level, category, supplier_id, image_url)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+    [crypto.randomUUID(), distId, sku, data.name, data.satuanKecil, data.cost, data.price, data.reorderLevel, data.category, data.supplierId, data.imageUrl]
+  );
+  await client.query(
+    `INSERT INTO product_satuan
+      (dist_id, kode_product, satuan_besar, satuan_tengah, satuan_kecil, konv1, konv2)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [distId, sku, data.satuanBesar, data.satuanTengah, data.satuanKecil, data.konv1, data.konv2]
+  );
+  return rows[0];
+}
+
 app.post('/api/products', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
-  const name = validateText(req.body?.name, 'Nama produk', 200);
-  const sku = validateText(req.body?.sku, 'SKU', 64, false) || await generateProductSku(req.user.distId);
-  const satuanBesar = validateText(req.body?.satuanBesar, 'Satuan besar', 32);
-  const satuanTengah = validateText(req.body?.satuanTengah, 'Satuan tengah', 32);
-  const satuanKecil = validateText(req.body?.satuanKecil, 'Satuan kecil', 32);
-  const konv1 = positiveInteger(req.body?.konv1, 'Konversi tengah');
-  const konv2 = positiveInteger(req.body?.konv2, 'Konversi kecil');
-  const cost = productAmount(req.body?.cost ?? 0, 'Harga beli');
-  const price = productAmount(req.body?.price ?? 0, 'Harga jual');
-  const details = validateProductDetails(req.body);
-  const reorderLevel = Number(req.body?.reorderLevel ?? 5);
-  if (!Number.isSafeInteger(reorderLevel) || reorderLevel < 0) throw httpError(400, 'Batas stok minimum tidak valid.');
+  const data = newProductInput(req.body);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await validateProductSupplier(client, details.supplierId, req.user.distId);
-    const { rows } = await client.query(
-      `INSERT INTO products (id, dist_id, sku, name, unit, cost, price, reorder_level, category, supplier_id, image_url)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
-      [crypto.randomUUID(), req.user.distId, sku, name, satuanKecil, cost, price, reorderLevel, details.category, details.supplierId, details.imageUrl]
-    );
-    await client.query(
-      `INSERT INTO product_satuan
-        (dist_id, kode_product, satuan_besar, satuan_tengah, satuan_kecil, konv1, konv2)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [req.user.distId, sku, satuanBesar, satuanTengah, satuanKecil, konv1, konv2]
-    );
+    const product = await insertProduct(client, req.user.distId, data);
     await client.query('COMMIT');
-    res.status(201).json(rows[0]);
+    res.status(201).json(product);
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;
@@ -1686,6 +1853,52 @@ app.delete('/api/products/:id', requireAdmin, asyncRoute(async (req, res) => {
   } finally {
     client.release();
   }
+}));
+
+app.get('/api/discount-tiers/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const { rows } = await pool.query(`
+    SELECT 'product' AS scope, p.name AS product_name, p.sku,
+      CASE t.unit_level WHEN 'besar' THEN ps.satuan_besar
+        WHEN 'tengah' THEN ps.satuan_tengah WHEN 'kecil' THEN ps.satuan_kecil END AS unit_label,
+      t.minimum_quantity, NULL::numeric AS minimum_amount, t.discount_percent, t.discount_amount,
+      to_char(t.start_date, 'YYYY-MM-DD') AS start_date, to_char(t.end_date, 'YYYY-MM-DD') AS end_date,
+      p.active
+    FROM product_discount_tiers t
+    JOIN products p ON p.dist_id=t.dist_id AND p.id=t.product_id
+    JOIN product_satuan ps ON ps.dist_id=p.dist_id AND ps.kode_product=p.sku
+    WHERE t.dist_id=$1
+    UNION ALL
+    SELECT 'total', NULL::text, NULL::text, NULL::text,
+      NULL::integer, t.minimum_amount, t.discount_percent, t.discount_amount,
+      to_char(t.start_date, 'YYYY-MM-DD'), to_char(t.end_date, 'YYYY-MM-DD'), TRUE
+    FROM total_discount_tiers t WHERE t.dist_id=$1
+    ORDER BY scope, product_name, minimum_quantity, minimum_amount
+  `, [req.user.distId]);
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const sheet = workbook.addWorksheet('Strata Diskon');
+  sheet.addRow([
+    'Dasar', 'Produk', 'SKU', 'Satuan minimum', 'Minimum jumlah',
+    'Minimum total (Rp)', 'Diskon persen', 'Diskon nominal (Rp)',
+    'Tanggal mulai', 'Tanggal selesai', 'Status produk'
+  ]);
+  rows.forEach((row) => sheet.addRow([
+    row.scope === 'total' ? 'Total belanja' : 'Produk',
+    row.product_name || '', row.sku || '', row.unit_label || '',
+    row.minimum_quantity == null ? '' : Number(row.minimum_quantity),
+    row.minimum_amount == null ? '' : Number(row.minimum_amount),
+    row.discount_percent == null ? '' : Number(row.discount_percent),
+    row.discount_amount == null ? '' : Number(row.discount_amount),
+    row.start_date || '', row.end_date || '',
+    row.scope === 'total' ? '' : row.active ? 'Aktif' : 'Arsip'
+  ]));
+  sheet.getRow(1).font = { bold: true };
+  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  sheet.getRow(1).alignment = { horizontal: 'center' };
+  sheet.columns.forEach((column) => { column.width = 22; });
+  sheet.autoFilter = { from: 'A1', to: 'K1' };
+  await sendXlsx(res, workbook, 'strata-diskon.xlsx');
 }));
 
 app.get('/api/discount-tiers', requireAdmin, asyncRoute(async (req, res) => {
@@ -1848,6 +2061,29 @@ app.delete('/api/discount-tiers/:id', requireAdmin, asyncRoute(async (req, res) 
   } finally {
     client.release();
   }
+}));
+
+app.get('/api/salesmen/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const { rows } = await pool.query(`SELECT code, name, phone, address, license_number,
+      to_char(license_expires, 'YYYY-MM-DD') AS license_expires, active,
+      password_hash IS NOT NULL AS login_enabled
+    FROM salesmen WHERE dist_id=$1 ORDER BY active DESC, name, code`, [req.user.distId]);
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const sheet = workbook.addWorksheet('Salesman');
+  sheet.addRow(['Kode', 'Nama', 'Telepon', 'Alamat', 'Nomor SIM', 'Berlaku SIM', 'Status', 'Akun Android']);
+  rows.forEach((row) => sheet.addRow([
+    row.code, row.name, row.phone, row.address || '', row.license_number || '',
+    row.license_expires || '', row.active ? 'Aktif' : 'Nonaktif',
+    row.login_enabled ? 'Siap login' : 'Belum diatur'
+  ]));
+  sheet.getRow(1).font = { bold: true };
+  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  sheet.getRow(1).alignment = { horizontal: 'center' };
+  sheet.columns.forEach((column) => { column.width = 22; });
+  sheet.autoFilter = { from: 'A1', to: 'H1' };
+  await sendXlsx(res, workbook, 'data-salesman.xlsx');
 }));
 
 app.get('/api/salesmen', requireAdmin, asyncRoute(async (req, res) => {
@@ -2031,9 +2267,7 @@ app.get('/api/route-mappings/template', requireAdmin, asyncRoute(async (req, res
   res.send(Buffer.from(buffer));
 }));
 
-app.post('/api/route-mappings/import', requireAdmin, asyncRoute(async (req, res) => {
-  await ensureSchema();
-  const encoded = req.body?.file;
+async function readImportWorkbook(encoded) {
   if (typeof encoded !== 'string' || encoded.length > 2 * 1024 * 1024 ||
       !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw httpError(400, 'File Excel tidak valid atau terlalu besar (maksimal 1,5 MB).');
   const buffer = Buffer.from(encoded, 'base64');
@@ -2047,6 +2281,138 @@ app.post('/api/route-mappings/import', requireAdmin, asyncRoute(async (req, res)
   } catch {
     throw httpError(400, 'File Excel tidak dapat dibaca.');
   }
+  return workbook;
+}
+
+const masterImports = {
+  products: {
+    title: 'Product',
+    headers: ['SKU','Nama Produk','Kategori','Nama Supplier','Satuan Besar','Satuan Tengah','Satuan Kecil',
+      'Konv. 1','Konv. 2','Modal / Satuan Kecil','Harga / Satuan Kecil','Batas Stok Minimum'],
+    textColumns: [1,2,3,4,5,6,7],
+    instructions: 'Nama Produk dan ketiga satuan wajib. SKU kosong dibuat otomatis. Konversi kosong = 1, modal/harga kosong = 0, batas stok kosong = 5. Stok awal selalu nol. Nama Supplier opsional, harus cocok dengan satu supplier distributor ini.'
+  },
+  customers: {
+    title: 'Customer',
+    headers: ['Nama Customer','Telepon','Alamat','Latitude','Longitude'],
+    textColumns: [1,2,3],
+    instructions: 'Nama Customer wajib. Telepon wajib berformat teks agar angka nol awal tetap utuh. Koordinat opsional, tetapi latitude dan longitude harus diisi bersama. Penugasan salesman diatur terpisah melalui Register Rute.'
+  },
+  suppliers: {
+    title: 'Supplier',
+    headers: ['Nama Supplier','Nama Kontak','Telepon','Alamat'],
+    textColumns: [1,2,3,4],
+    instructions: 'Nama Supplier wajib. Kolom lain opsional. Telepon wajib berformat teks agar angka nol awal tetap utuh.'
+  }
+};
+
+for (const [resource, config] of Object.entries(masterImports)) {
+  app.get(`/api/${resource}/import-template`, requireAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema();
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'WS Distribusi';
+    const sheet = workbook.addWorksheet(config.title);
+    sheet.addRow(config.headers);
+    sheet.views = [{ state:'frozen', ySplit:1 }];
+    sheet.getRow(1).font = { bold:true };
+    sheet.columns.forEach(column => { column.width = 25; });
+    config.textColumns.forEach(column => { sheet.getColumn(column).numFmt = '@'; });
+    const instructions = workbook.addWorksheet('Petunjuk');
+    instructions.addRow(['Petunjuk import']);
+    instructions.addRow([config.instructions]);
+    instructions.addRow([resource === 'customers'
+      ? 'Hanya menambah data Customer. Nama Customer boleh sama dan baris duplikat tetap diimport. Baris tidak valid akan membatalkan seluruh file. Tidak ada data lama yang ditimpa.'
+      : 'Hanya menambah data. Duplikat SKU atau nama Product, serta nama Supplier (abaikan kapital dan spasi tepi) menolak seluruh file, termasuk data arsip. Tidak ada data lama yang ditimpa.']);
+    instructions.addRow(['Isi hanya sheet data dengan urutan/judul kolom yang tetap. Maksimal 2000 baris, file .xlsx maksimal 1,5 MB. Gunakan angka polos, bukan rumus. Seluruh file batal jika ada baris yang tidak valid.']);
+    instructions.getColumn(1).width = 110;
+    instructions.getColumn(1).alignment = { wrapText:true, vertical:'top' };
+    for (let number = 2; number <= 4; number++) instructions.getRow(number).height = 65;
+    if (resource === 'products') {
+      const { rows } = await pool.query('SELECT name FROM suppliers WHERE dist_id=$1 ORDER BY name', [req.user.distId]);
+      const reference = workbook.addWorksheet('Supplier');
+      reference.addRow(['Nama Supplier']);
+      rows.forEach(row=>reference.addRow([row.name]));
+      reference.getColumn(1).width=40;
+    }
+    await sendXlsx(res, workbook, `template-import-${config.title.toLowerCase()}.xlsx`);
+  }));
+  app.post(`/api/${resource}/import`, requireAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema();
+    const workbook = await readImportWorkbook(req.body?.file);
+    const sheet = workbook.getWorksheet(config.title);
+    if (!sheet || sheet.rowCount > 2001 || sheet.columnCount !== config.headers.length ||
+        config.headers.some((header,index)=>sheet.getRow(1).getCell(index+1).value !== header)) {
+      throw httpError(400, `Gunakan template import ${config.title}, maksimal 2000 baris tanpa mengubah kolom.`);
+    }
+    const entries = [];
+    for (let number=2; number<=sheet.rowCount; number++) {
+      const values = config.headers.map((_,index)=>sheet.getRow(number).getCell(index+1).value);
+      if (values.every(value=>value == null || (typeof value === 'string' && !value.trim()))) continue;
+      if (values.some(value=>value != null && typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value)))) {
+        throw httpError(400, `Baris ${number}: isi nilai polos, bukan rumus, tautan, atau objek Excel.`);
+      }
+      if (config.textColumns.some(column=>values[column-1] != null && typeof values[column-1] !== 'string')) {
+        throw httpError(400, `Baris ${number}: kolom nama, kode, telepon, alamat, dan satuan harus berformat teks.`);
+      }
+      const cells = values.map(value=>typeof value === 'string' ? value.trim() : value ?? '');
+      entries.push({ number,cells });
+    }
+    if (!entries.length) throw httpError(400, 'Tidak ada data yang diisi dalam file.');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const suppliers = resource === 'products' ? (await client.query('SELECT id,name FROM suppliers WHERE dist_id=$1 FOR SHARE', [req.user.distId])).rows : [];
+      // Include ordinary CRUD writes in duplicate protection; imports remain all-or-nothing.
+      await client.query(`LOCK TABLE ${resource} IN SHARE ROW EXCLUSIVE MODE`);
+      const existing = (await client.query(`SELECT name${resource === 'products' ? ',sku' : ''} FROM ${resource} WHERE dist_id=$1`, [req.user.distId])).rows;
+      const names = new Set(existing.map(row=>row.name.trim().toLowerCase()));
+      const skus = new Set(existing.map(row=>row.sku?.trim().toUpperCase()).filter(Boolean));
+      for (const { number,cells } of entries) {
+        try {
+          const name = resource === 'products' ? cells[1] : cells[0];
+          const nameKey = validateText(name, 'Nama', 200).toLowerCase();
+          if (resource !== 'customers') {
+            if (names.has(nameKey)) throw httpError(409, 'Nama sudah ada atau duplikat dalam file.');
+            names.add(nameKey);
+          }
+          if (resource === 'products') {
+            const sku = cells[0];
+            if (sku && skus.has(sku.toUpperCase())) throw httpError(409, 'SKU sudah ada atau duplikat dalam file.');
+            if (sku) skus.add(sku.toUpperCase());
+            const matches = suppliers.filter(row=>row.name.trim().toLowerCase() === cells[3].toLowerCase());
+            if (cells[3] && matches.length !== 1) throw httpError(400, 'Nama Supplier harus cocok dengan satu supplier distributor ini.');
+            const data = newProductInput({
+              sku,name,category:cells[2],supplierId:cells[3] ? matches[0].id : null,
+              satuanBesar:cells[4],satuanTengah:cells[5],satuanKecil:cells[6],
+              konv1:cells[7] === '' ? 1 : cells[7],konv2:cells[8] === '' ? 1 : cells[8],
+              cost:cells[9] === '' ? 0 : cells[9],price:cells[10] === '' ? 0 : cells[10],
+              reorderLevel:cells[11] === '' ? 5 : cells[11]
+            });
+            await insertProduct(client, req.user.distId, data);
+          } else if (resource === 'customers') {
+            await createCustomer(req.user.distId, { name,phone:cells[1],address:cells[2],latitude:cells[3],longitude:cells[4] }, client);
+          } else {
+            const data = validateDirectoryInput({ name,contactName:cells[1],phone:cells[2],address:cells[3] });
+            await client.query('INSERT INTO suppliers(id,dist_id,name,contact_name,phone,address) VALUES($1,$2,$3,$4,$5,$6)',
+              [crypto.randomUUID(),req.user.distId,data.name,data.contactName || null,data.phone || null,data.address || null]);
+          }
+        } catch (error) {
+          if (error.status === 400 || error.status === 409) throw httpError(error.status, `Baris ${number}: ${error.message} Seluruh import dibatalkan.`);
+          throw error;
+        }
+      }
+      await client.query('COMMIT');
+      res.status(201).json({ count:entries.length });
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally { client.release(); }
+  }));
+}
+
+app.post('/api/route-mappings/import', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const workbook = await readImportWorkbook(req.body?.file);
   const sheet = workbook.getWorksheet('Mapping');
   if (!sheet || sheet.rowCount > 2001 ||
       ['customer_id', 'customer', 'telepon', 'kode_salesman', 'hari'].some((name, index) => sheet.getRow(1).getCell(index + 1).value !== name)) {
@@ -2177,6 +2543,29 @@ function validateMobileWorker(body, label) {
     licenseExpires: validateOptionalDate(body?.licenseExpires, 'Masa berlaku SIM')
   };
 }
+
+app.get('/api/drivers/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const { rows } = await pool.query(`SELECT code, name, phone, address, license_number,
+      to_char(license_expires, 'YYYY-MM-DD') AS license_expires, active,
+      password_hash IS NOT NULL AS login_enabled
+    FROM drivers WHERE dist_id=$1 ORDER BY active DESC, name, code`, [req.user.distId]);
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const sheet = workbook.addWorksheet('Driver');
+  sheet.addRow(['Kode', 'Nama', 'Telepon', 'Alamat', 'Nomor SIM', 'Berlaku SIM', 'Status', 'Akun Android']);
+  rows.forEach((row) => sheet.addRow([
+    row.code, row.name, row.phone, row.address || '', row.license_number || '',
+    row.license_expires || '', row.active ? 'Aktif' : 'Nonaktif',
+    row.login_enabled ? 'Siap login' : 'Belum diatur'
+  ]));
+  sheet.getRow(1).font = { bold: true };
+  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  sheet.getRow(1).alignment = { horizontal: 'center' };
+  sheet.columns.forEach((column) => { column.width = 22; });
+  sheet.autoFilter = { from: 'A1', to: 'H1' };
+  await sendXlsx(res, workbook, 'data-driver.xlsx');
+}));
 
 app.get('/api/drivers', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
@@ -2556,15 +2945,6 @@ app.post('/api/stock-opnames/:id/confirm', requireAdmin, asyncRoute(async (req, 
 }));
 
 async function listDirectory(table, distId) {
-  if (table === 'customers') {
-    const { rows } = await pool.query(`
-      SELECT c.*, s.name AS salesman_name
-      FROM customers c
-      LEFT JOIN salesmen s ON s.id=c.salesman_id AND s.dist_id=c.dist_id
-      WHERE c.dist_id=$1 ORDER BY c.name
-    `, [distId]);
-    return rows;
-  }
   const { rows } = await pool.query(`SELECT * FROM ${table} WHERE dist_id=$1 ORDER BY name`, [distId]);
   return rows;
 }
@@ -2596,25 +2976,14 @@ function validateCustomerCoordinates(body) {
   return { provided: true, latitude, longitude };
 }
 
-async function validateCustomerSalesman(distId, salesmanId) {
-  if (!validId(salesmanId)) throw httpError(400, 'Pilih salesman yang valid.');
-  const { rowCount } = await pool.query(
-    'SELECT id FROM salesmen WHERE dist_id=$1 AND id=$2 AND active',
-    [distId, salesmanId]
-  );
-  if (!rowCount) throw httpError(400, 'Pilih salesman aktif dari distributor ini.');
-  return salesmanId;
-}
-
-async function createCustomer(distId, body, assignedSalesmanId = body?.salesmanId) {
+async function createCustomer(distId, body, database = pool) {
   const values = validateDirectoryInput(body);
   const coordinates = validateCustomerCoordinates(body);
-  const salesmanId = await validateCustomerSalesman(distId, assignedSalesmanId);
-  const { rows } = await pool.query(`
-    INSERT INTO customers (id, dist_id, name, phone, address, latitude, longitude, salesman_id)
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *
+  const { rows } = await database.query(`
+    INSERT INTO customers (id, dist_id, name, phone, address, latitude, longitude)
+    VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *
   `, [crypto.randomUUID(), distId, values.name, values.phone || null,
-    values.address || null, coordinates.latitude, coordinates.longitude, salesmanId]);
+    values.address || null, coordinates.latitude, coordinates.longitude]);
   return rows[0];
 }
 
@@ -2669,30 +3038,35 @@ async function saveTrackingStore(req, res) {
   await ensureSchema();
   const editing = req.method === 'PUT';
   if (editing && !validId(req.params.id)) throw httpError(400, 'ID toko tidak valid.');
-  const values = validateDirectoryInput(req.body);
-  const coordinates = validateCustomerCoordinates(req.body);
   const supervisorId = req.body?.supervisorId;
   if (!validId(supervisorId)) throw httpError(400, 'Pilih supervisor yang valid.');
+  const customerId = req.body?.customerId;
+  if (!editing && !validId(customerId)) throw httpError(400, 'Pilih customer yang valid.');
   const id = editing ? req.params.id : crypto.randomUUID();
-  const params = [id, req.user.distId, supervisorId, values.name, values.phone || null,
-    values.address || null, coordinates.latitude, coordinates.longitude];
-  const query = editing
-    ? `UPDATE tracking_stores t SET supervisor_id=$3, name=$4, phone=$5, address=$6,
-        latitude=CASE WHEN $9 THEN $7 ELSE t.latitude END, longitude=CASE WHEN $9 THEN $8 ELSE t.longitude END
+  let result;
+  try {
+    result = editing
+      ? await pool.query(`UPDATE tracking_stores t SET supervisor_id=$3
       FROM drivers d WHERE t.id=$1 AND t.dist_id=$2 AND t.visited_at IS NULL
-        AND d.id=$3 AND d.dist_id=t.dist_id AND d.active RETURNING t.*`
-    : `INSERT INTO tracking_stores (id,dist_id,supervisor_id,name,phone,address,latitude,longitude)
-      SELECT $1,$2,d.id,$4,$5,$6,$7,$8 FROM drivers d
-      WHERE d.id=$3 AND d.dist_id=$2 AND d.active RETURNING *`;
-  if (editing) params.push(coordinates.provided);
-  const result = await pool.query(query, params);
+        AND d.id=$3 AND d.dist_id=t.dist_id AND d.active RETURNING t.*`, [id, req.user.distId, supervisorId])
+      : await pool.query(`INSERT INTO tracking_stores (id,dist_id,customer_id,supervisor_id,name,phone,address,latitude,longitude)
+      SELECT $1,$2,c.id,d.id,c.name,c.phone,c.address,c.latitude,c.longitude
+      FROM customers c JOIN drivers d ON d.dist_id=c.dist_id
+      WHERE c.id=$4 AND c.dist_id=$2 AND d.id=$3 AND d.active RETURNING *`,
+      [id, req.user.distId, supervisorId, customerId]);
+  } catch (error) {
+    if (error.code === '23505' && error.constraint === 'tracking_stores_pending_customer_uidx') {
+      throw httpError(409, 'Customer masih memiliki audit yang belum dikunjungi.');
+    }
+    throw error;
+  }
   if (!result.rowCount) {
     if (editing) {
       const current = await pool.query('SELECT visited_at FROM tracking_stores WHERE id=$1 AND dist_id=$2', [id, req.user.distId]);
       if (!current.rowCount) throw httpError(404, 'Toko tidak ditemukan.');
       if (current.rows[0].visited_at) throw httpError(409, 'Toko yang sudah dikunjungi tidak dapat diubah.');
     }
-    throw httpError(400, 'Supervisor tidak ditemukan atau tidak aktif.');
+    throw httpError(400, editing ? 'Supervisor tidak ditemukan atau tidak aktif.' : 'Customer atau supervisor aktif tidak ditemukan.');
   }
   res.status(editing ? 200 : 201).json(result.rows[0]);
 }
@@ -2836,7 +3210,7 @@ app.get('/api/salesman/out-of-route-customers', requireSalesman, asyncRoute(asyn
 
 app.post('/api/salesman/customers', requireSalesman, asyncRoute(async (req, res) => {
   await ensureSchema();
-  res.status(201).json(await createCustomer(req.user.distId, req.body, req.user.salesmanId));
+  res.status(201).json(await createCustomer(req.user.distId, req.body));
 }));
 
 app.put('/api/salesman/customers/:id', requireSalesman, asyncRoute(async (req, res) => {
@@ -2844,10 +3218,10 @@ app.put('/api/salesman/customers/:id', requireSalesman, asyncRoute(async (req, r
   if (!validId(req.params.id)) throw httpError(400, 'ID customer tidak valid.');
   const values = validateDirectoryInput(req.body);
   const { rows } = await pool.query(`
-    UPDATE customers SET name=$2, phone=$3, address=$4, salesman_id=COALESCE(salesman_id, $6)
+    UPDATE customers SET name=$2, phone=$3, address=$4
     WHERE id=$1 AND dist_id=$5
     RETURNING id, name, phone, address
-  `, [req.params.id, values.name, values.phone || null, values.address || null, req.user.distId, req.user.salesmanId]);
+  `, [req.params.id, values.name, values.phone || null, values.address || null, req.user.distId]);
   if (!rows.length) throw httpError(404, 'Customer tidak ditemukan.');
   res.json(rows[0]);
 }));
@@ -2900,6 +3274,49 @@ for (const [resource, table, isCustomer] of [
   ['customers', 'customers', true],
   ['suppliers', 'suppliers', false]
 ]) {
+  if (isCustomer) {
+    app.get(`/api/${resource}/export`, requireAdmin, asyncRoute(async (req, res) => {
+      await ensureSchema();
+      const customers = await listDirectory(table, req.user.distId);
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'WS Distribusi';
+      const sheet = workbook.addWorksheet('Customer');
+      sheet.addRow(['Nama Customer', 'Telepon', 'Alamat', 'Latitude', 'Longitude']);
+      customers.forEach((customer) => sheet.addRow([
+        customer.name, customer.phone || '', customer.address || '',
+        customer.latitude == null ? '' : Number(customer.latitude),
+        customer.longitude == null ? '' : Number(customer.longitude)
+      ]));
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+      sheet.getRow(1).alignment = { horizontal: 'center' };
+      sheet.columns.forEach((column) => { column.width = 24; });
+      sheet.autoFilter = { from: 'A1', to: 'E1' };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', 'attachment; filename="data-customer.xlsx"');
+      res.send(Buffer.from(buffer));
+    }));
+  } else {
+    app.get(`/api/${resource}/export`, requireAdmin, asyncRoute(async (req, res) => {
+      await ensureSchema();
+      const suppliers = await listDirectory(table, req.user.distId);
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'WS Distribusi';
+      const sheet = workbook.addWorksheet('Supplier');
+      sheet.addRow(['Nama Supplier', 'Nama Kontak', 'Telepon', 'Alamat']);
+      suppliers.forEach((supplier) => sheet.addRow([
+        supplier.name, supplier.contact_name || '', supplier.phone || '', supplier.address || ''
+      ]));
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+      sheet.getRow(1).alignment = { horizontal: 'center' };
+      sheet.columns = [{ width: 32 }, { width: 28 }, { width: 20 }, { width: 48 }];
+      sheet.autoFilter = { from: 'A1', to: 'D1' };
+      await sendXlsx(res, workbook, 'data-supplier.xlsx');
+    }));
+  }
   app.get(`/api/${resource}`, requireAdmin, asyncRoute(async (req, res) => {
     await ensureSchema();
     res.json(await listDirectory(table, req.user.distId));
@@ -2921,12 +3338,11 @@ for (const [resource, table, isCustomer] of [
     if (!validId(req.params.id)) throw httpError(400, 'ID data tidak valid.');
     const values = validateDirectoryInput(req.body);
     const coordinates = isCustomer ? validateCustomerCoordinates(req.body) : null;
-    const salesmanId = isCustomer ? await validateCustomerSalesman(req.user.distId, req.body?.salesmanId) : null;
     const sql = isCustomer
-      ? 'UPDATE customers SET name=$2, phone=$3, address=$4, salesman_id=$6, latitude=CASE WHEN $7 THEN $8 ELSE latitude END, longitude=CASE WHEN $7 THEN $9 ELSE longitude END WHERE id=$1 AND dist_id=$5 RETURNING *'
+      ? 'UPDATE customers SET name=$2, phone=$3, address=$4, latitude=CASE WHEN $6 THEN $7 ELSE latitude END, longitude=CASE WHEN $6 THEN $8 ELSE longitude END WHERE id=$1 AND dist_id=$5 RETURNING *'
       : 'UPDATE suppliers SET name=$2, contact_name=$3, phone=$4, address=$5 WHERE id=$1 AND dist_id=$6 RETURNING *';
     const parameters = isCustomer
-      ? [req.params.id, values.name, values.phone || null, values.address || null, req.user.distId, salesmanId,
+      ? [req.params.id, values.name, values.phone || null, values.address || null, req.user.distId,
         coordinates.provided, coordinates.latitude, coordinates.longitude]
       : [req.params.id, values.name, values.contactName || null, values.phone || null, values.address || null, req.user.distId];
     const { rows } = await pool.query(sql, parameters);
@@ -2939,6 +3355,7 @@ app.get('/api/purchases', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
   const { rows } = await pool.query(`
     SELECT p.id, p.reference, p.total, p.note, p.created_at, s.name AS supplier_name,
+      COALESCE(pay.paid_amount, 0) AS paid_amount, p.total - COALESCE(pay.paid_amount, 0) AS due,
       COALESCE(i.line_count, 0) AS line_count,
       CASE WHEN i.line_count > 0 AND i.complete THEN 'received'
         WHEN i.started THEN 'partial' ELSE 'pending' END AS receipt_status
@@ -2948,13 +3365,65 @@ app.get('/api/purchases', requireAdmin, asyncRoute(async (req, res) => {
         BOOL_OR(received_quantity>0) AS started
       FROM purchase_items WHERE dist_id=p.dist_id AND purchase_id=p.id
     ) i ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT SUM(amount) AS paid_amount FROM purchase_payments WHERE dist_id=p.dist_id AND purchase_id=p.id
+    ) pay ON TRUE
     WHERE p.dist_id=$1 AND (NOT $2::boolean OR EXISTS (
       SELECT 1 FROM purchase_items pending
       WHERE pending.dist_id=p.dist_id AND pending.purchase_id=p.id AND pending.received_quantity<pending.quantity
     ))
-    ORDER BY p.created_at DESC LIMIT CASE WHEN $2::boolean THEN NULL ELSE 200 END
-  `, [req.user.distId, req.query.pending === '1']);
+      AND (NOT $3::boolean OR p.total > COALESCE(pay.paid_amount, 0))
+    ORDER BY p.created_at DESC LIMIT CASE WHEN $2::boolean OR $3::boolean OR $4::boolean THEN NULL ELSE 200 END
+  `, [req.user.distId, req.query.pending === '1', req.query.payable === '1', req.query.balances === '1']);
   res.json(rows);
+}));
+
+app.get('/api/purchases/:id/payments', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  if (!validId(req.params.id)) throw httpError(400, 'ID pembelian tidak valid.');
+  const { rows } = await pool.query(`
+    SELECT p.id, p.reference, s.name AS supplier_name, p.total,
+      COALESCE(SUM(pay.amount), 0) AS paid_amount, p.total - COALESCE(SUM(pay.amount), 0) AS due,
+      COALESCE(jsonb_agg(jsonb_build_object('id', pay.id, 'amount', pay.amount::text,
+        'payment_date', to_char(pay.payment_date, 'YYYY-MM-DD'), 'note', pay.note)
+        ORDER BY pay.payment_date DESC, pay.created_at DESC, pay.id DESC) FILTER (WHERE pay.id IS NOT NULL), '[]'::jsonb) AS payments
+    FROM purchases p JOIN suppliers s ON s.id=p.supplier_id AND s.dist_id=p.dist_id
+    LEFT JOIN purchase_payments pay ON pay.purchase_id=p.id AND pay.dist_id=p.dist_id
+    WHERE p.id=$1 AND p.dist_id=$2 GROUP BY p.id, s.name
+  `, [req.params.id, req.user.distId]);
+  if (!rows.length) throw httpError(404, 'Pembelian tidak ditemukan.');
+  res.json(rows[0]);
+}));
+
+app.post('/api/purchases/:id/payments', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  if (!validId(req.params.id)) throw httpError(400, 'ID pembelian tidak valid.');
+  const amountCents = strictPositiveAmount(req.body?.amount, 'Nominal pembayaran');
+  const paymentDate = validateOptionalDate(req.body?.paymentDate, 'Tanggal pembayaran');
+  if (!paymentDate) throw httpError(400, 'Tanggal pembayaran wajib diisi.');
+  const note = validateText(req.body?.note || '', 'Catatan', 300, false);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query('SELECT total FROM purchases WHERE id=$1 AND dist_id=$2 FOR UPDATE',
+      [req.params.id, req.user.distId]);
+    if (!rows.length) throw httpError(404, 'Pembelian tidak ditemukan.');
+    const paid = await client.query('SELECT COALESCE(SUM(amount), 0) AS amount FROM purchase_payments WHERE purchase_id=$1 AND dist_id=$2',
+      [req.params.id, req.user.distId]);
+    const paidCents = toCents(paid.rows[0].amount, 'Pembayaran');
+    const dueCents = toCents(rows[0].total, 'Total PO') - paidCents;
+    if (amountCents > dueCents) throw httpError(400, 'Nominal pembayaran melebihi sisa hutang.');
+    await client.query(`INSERT INTO purchase_payments (id, dist_id, purchase_id, amount, payment_date, note)
+      VALUES ($1,$2,$3,$4,$5,$6)`, [crypto.randomUUID(), req.user.distId, req.params.id,
+      centsToAmount(amountCents), paymentDate, note || null]);
+    await client.query('COMMIT');
+    res.status(201).json({ paidAmount: centsToAmount(paidCents + amountCents), due: centsToAmount(dueCents - amountCents) });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 app.get('/api/purchases/:id/items', requireAdmin, asyncRoute(async (req, res) => {
@@ -2972,7 +3441,7 @@ app.get('/api/purchases/:id/items', requireAdmin, asyncRoute(async (req, res) =>
 app.get('/api/purchase-receipts', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
   const { rows } = await pool.query(`
-    SELECT r.id, r.received_at, p.reference, s.name AS supplier_name,
+    SELECT r.id, r.purchase_id, r.received_at, p.reference, s.name AS supplier_name,
       (SELECT COUNT(*)::INTEGER FROM purchase_receipt_items i WHERE i.dist_id=r.dist_id AND i.receipt_id=r.id) AS line_count
     FROM purchase_receipts r JOIN purchases p ON p.dist_id=r.dist_id AND p.id=r.purchase_id
     JOIN suppliers s ON s.dist_id=p.dist_id AND s.id=p.supplier_id
@@ -3146,7 +3615,7 @@ app.get('/api/sales', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
   const { rows } = await pool.query(`
     SELECT s.id, s.invoice_number, COALESCE(c.name, 'Customer umum') AS customer_name,
-      s.total, s.paid_amount, s.returned_total,
+      s.source, s.total, s.paid_amount, s.returned_total,
       GREATEST(0, s.total - s.returned_total - s.paid_amount) AS due,
       GREATEST(0, s.paid_amount - s.total + s.returned_total) AS refund_due,
       s.status, s.created_at
@@ -3206,6 +3675,8 @@ app.post('/api/sales', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
   const lines = normalizeSaleLines(req.body?.items);
   const customerId = req.body?.customerId;
+  const source = req.body?.source ?? 'admin';
+  if (!['android', 'admin'].includes(source)) throw httpError(400, 'Asal order tidak valid.');
   if (!validId(customerId)) throw httpError(400, 'Pilih customer yang valid.');
   const client = await pool.connect();
   try {
@@ -3253,8 +3724,13 @@ app.post('/api/sales', requireAdmin, asyncRoute(async (req, res) => {
       const pricing = discountCalculation.product(pricedEntries, tiers.rows, quantitySmall, factors);
       for (let i = 0; i < pricedEntries.length; i++) {
         const line = pricedEntries[i];
-        const unitPriceCents = pricing.prices[i];
-        lineData.push({ ...line, product, unitPriceCents, points: pricing.tier?.discount_percent ? discountBasisPoints(pricing.tier.discount_percent) : 0 });
+        const costCents = saleCostCents(product.cost, line.quantity * line.unit.factor);
+        let allocatedQuantity = 0;
+        for (const part of pricing.parts[i]) {
+          const partCostCents = discountCalculation.returnedShare(costCents, line.quantity, allocatedQuantity, part.quantity);
+          lineData.push({ ...line, quantity: part.quantity, product, costCents: partCostCents, unitPriceCents: part.price, points: pricing.tier?.discount_percent ? discountBasisPoints(pricing.tier.discount_percent) : 0 });
+          allocatedQuantity += part.quantity;
+        }
       }
       stockUpdates.push({ product, remaining: stockSmall - quantitySmall });
     }
@@ -3270,15 +3746,15 @@ app.post('/api/sales', requireAdmin, asyncRoute(async (req, res) => {
     const invoiceNumber = `PJ-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
     const status = totalCents === 0 || paidCents === totalCents ? 'paid' : paidCents === 0 ? 'unpaid' : 'partial';
     await client.query(
-      'INSERT INTO sales (id, dist_id, invoice_number, customer_id, total, paid_amount, status) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [saleId, req.user.distId, invoiceNumber, customerId, centsToAmount(totalCents), centsToAmount(paidCents), status]
+      'INSERT INTO sales (id, dist_id, invoice_number, customer_id, source, total, paid_amount, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+      [saleId, req.user.distId, invoiceNumber, customerId, source, centsToAmount(totalCents), centsToAmount(paidCents), status]
     );
     for (const [index, line] of lineData.entries()) {
       const subtotalCents = line.quantity * line.unitPriceCents;
       await client.query(
         `INSERT INTO sale_items (id, dist_id, sale_id, product_id, product_name, quantity, unit_price, subtotal, uom_level, uom_label, qty_small_per_unit, discount_percent, order_discount, cost_total)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-        [crypto.randomUUID(), req.user.distId, saleId, line.productId, line.product.name, line.quantity, centsToAmount(line.unitPriceCents), centsToAmount(subtotalCents), line.unitLevel, line.unit.label, line.unit.factor, (line.points / 100).toFixed(2), centsToAmount(orderPricing.shares[index]), centsToAmount(saleCostCents(line.product.cost, line.quantity * line.unit.factor))]
+        [crypto.randomUUID(), req.user.distId, saleId, line.productId, line.product.name, line.quantity, centsToAmount(line.unitPriceCents), centsToAmount(subtotalCents), line.unitLevel, line.unit.label, line.unit.factor, (line.points / 100).toFixed(2), centsToAmount(orderPricing.shares[index]), centsToAmount(line.costCents)]
       );
     }
     for (const stock of stockUpdates) await updateProductStock(client, stock.product, stock.remaining, req.user.distId);
@@ -3439,6 +3915,22 @@ function reportPeriod(query) {
   return { from, to };
 }
 
+app.get('/api/expense-types/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const { rows } = await pool.query('SELECT name FROM expense_types WHERE dist_id=$1 ORDER BY LOWER(name), id', [req.user.distId]);
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const sheet = workbook.addWorksheet('Master Biaya');
+  sheet.addRow(['Jenis Biaya']);
+  rows.forEach((row) => sheet.addRow([row.name]));
+  sheet.getRow(1).font = { bold: true };
+  sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  sheet.getRow(1).alignment = { horizontal: 'center' };
+  sheet.getColumn(1).width = 40;
+  sheet.autoFilter = { from: 'A1', to: 'A1' };
+  await sendXlsx(res, workbook, 'master-biaya.xlsx');
+}));
+
 app.get('/api/expense-types', requireAdmin, asyncRoute(async (req, res) => {
   await ensureSchema();
   const { rows } = await pool.query('SELECT id, name FROM expense_types WHERE dist_id=$1 ORDER BY LOWER(name), id', [req.user.distId]);
@@ -3547,15 +4039,220 @@ app.get('/api/reports/profit-loss', requireAdmin, asyncRoute(async (req, res) =>
     ), expenses AS (
       SELECT COALESCE(SUM(amount), 0) AS total FROM operating_expenses
       WHERE dist_id=$3 AND expense_date BETWEEN $1::date AND $2::date
+    ), days AS (
+      SELECT d::date AS date
+      FROM generate_series($1::date, $2::date, INTERVAL '1 day') d
+    ), daily_sales AS (
+      SELECT created_at::date AS date, COALESCE(SUM(total), 0) AS revenue
+      FROM sales
+      WHERE dist_id=$3 AND created_at >= $1::date AND created_at < $2::date + INTERVAL '1 day'
+      GROUP BY created_at::date
+    ), daily_sale_cost AS (
+      SELECT s.created_at::date AS date,
+        COALESCE(SUM(ROUND(p.cost * si.quantity * si.qty_small_per_unit, 2)), 0) AS cost
+      FROM sale_items si JOIN sales s ON s.id=si.sale_id AND s.dist_id=si.dist_id
+      JOIN products p ON p.id=si.product_id AND p.dist_id=si.dist_id
+      WHERE si.dist_id=$3 AND s.created_at >= $1::date AND s.created_at < $2::date + INTERVAL '1 day'
+      GROUP BY s.created_at::date
+    ), daily_returns AS (
+      SELECT created_at::date AS date, COALESCE(SUM(total), 0) AS revenue
+      FROM sales_returns
+      WHERE dist_id=$3 AND created_at >= $1::date AND created_at < $2::date + INTERVAL '1 day'
+      GROUP BY created_at::date
+    ), daily_return_cost AS (
+      SELECT sr.created_at::date AS date,
+        COALESCE(SUM(ROUND(p.cost * ri.quantity * si.qty_small_per_unit, 2)), 0) AS cost
+      FROM return_items ri JOIN sales_returns sr ON sr.id=ri.return_id AND sr.dist_id=ri.dist_id
+      JOIN sale_items si ON si.id=ri.sale_item_id AND si.dist_id=ri.dist_id
+      JOIN products p ON p.id=ri.product_id AND p.dist_id=ri.dist_id
+      WHERE ri.dist_id=$3 AND sr.created_at >= $1::date AND sr.created_at < $2::date + INTERVAL '1 day'
+      GROUP BY sr.created_at::date
+    ), daily_expenses AS (
+      SELECT expense_date AS date, COALESCE(SUM(amount), 0) AS total
+      FROM operating_expenses
+      WHERE dist_id=$3 AND expense_date BETWEEN $1::date AND $2::date
+      GROUP BY expense_date
+    ), daily AS (
+      SELECT d.date,
+        COALESCE(ds.revenue, 0) AS sales,
+        COALESCE(dr.revenue, 0) AS returns,
+        COALESCE(ds.revenue, 0)-COALESCE(dr.revenue, 0) AS net_sales,
+        COALESCE(dsc.cost, 0) AS sale_cost,
+        COALESCE(drc.cost, 0) AS return_cost,
+        COALESCE(dsc.cost, 0)-COALESCE(drc.cost, 0) AS cost_of_sales,
+        COALESCE(de.total, 0) AS expenses,
+        (ds.date IS NOT NULL OR dr.date IS NOT NULL OR de.date IS NOT NULL) AS active
+      FROM days d
+      LEFT JOIN daily_sales ds ON ds.date=d.date
+      LEFT JOIN daily_returns dr ON dr.date=d.date
+      LEFT JOIN daily_sale_cost dsc ON dsc.date=d.date
+      LEFT JOIN daily_return_cost drc ON drc.date=d.date
+      LEFT JOIN daily_expenses de ON de.date=d.date
     )
     SELECT sv.revenue::text AS sales, rv.revenue::text AS returns,
       (sv.revenue-rv.revenue)::text AS net_sales, e.total::text AS expenses,
       (sc.cost-rc.cost)::text AS cost_of_sales,
       (sv.revenue-rv.revenue-sc.cost+rc.cost)::text AS gross_profit,
-      (sv.revenue-rv.revenue-sc.cost+rc.cost-e.total)::text AS net_profit
+      (sv.revenue-rv.revenue-sc.cost+rc.cost-e.total)::text AS net_profit,
+      (SELECT COUNT(*)::integer FROM daily WHERE active) AS active_days,
+      (SELECT ROUND(SUM(sales) / NULLIF(COUNT(*) FILTER (WHERE active), 0), 2)::text FROM daily) AS average_sales_per_day,
+      (SELECT ROUND(SUM(net_sales-cost_of_sales-expenses) / NULLIF(COUNT(*) FILTER (WHERE active), 0), 2)::text FROM daily) AS average_net_profit_per_day,
+      COALESCE((
+        SELECT json_agg(json_build_object(
+          'date', to_char(daily.date, 'YYYY-MM-DD'),
+          'sales', daily.sales,
+          'returns', daily.returns,
+          'net_sales', daily.net_sales,
+          'cost_of_sales', daily.cost_of_sales,
+          'gross_profit', daily.net_sales-daily.cost_of_sales,
+          'expenses', daily.expenses,
+          'net_profit', daily.net_sales-daily.cost_of_sales-daily.expenses
+        ) ORDER BY daily.date)
+        FROM daily
+      ), '[]'::json) AS daily
     FROM sale_values sv, sale_cost sc, return_values rv, return_cost rc, expenses e
   `, [from, to, req.user.distId]);
   res.json({ from, to, ...rows[0] });
+}));
+
+app.get('/api/reports/profit-loss/export', requireAdmin, asyncRoute(async (req, res) => {
+  await ensureSchema();
+  const format = String(req.query.format || '').toLowerCase();
+  if (!['csv', 'xlsx'].includes(format)) throw httpError(400, 'Format ekspor tidak valid.');
+  const { from, to } = reportPeriod(req.query);
+  const { rows } = await pool.query(`
+    WITH days AS (
+      SELECT d::date AS date FROM generate_series($1::date, $2::date, INTERVAL '1 day') d
+    ), daily_sales AS (
+      SELECT created_at::date AS date, COALESCE(SUM(total), 0) AS revenue
+      FROM sales WHERE dist_id=$3 AND created_at >= $1::date AND created_at < $2::date + INTERVAL '1 day'
+      GROUP BY created_at::date
+    ), daily_sale_cost AS (
+      SELECT s.created_at::date AS date,
+        COALESCE(SUM(ROUND(p.cost * si.quantity * si.qty_small_per_unit, 2)), 0) AS cost
+      FROM sale_items si JOIN sales s ON s.id=si.sale_id AND s.dist_id=si.dist_id
+      JOIN products p ON p.id=si.product_id AND p.dist_id=si.dist_id
+      WHERE si.dist_id=$3 AND s.created_at >= $1::date AND s.created_at < $2::date + INTERVAL '1 day'
+      GROUP BY s.created_at::date
+    ), daily_returns AS (
+      SELECT created_at::date AS date, COALESCE(SUM(total), 0) AS revenue
+      FROM sales_returns WHERE dist_id=$3 AND created_at >= $1::date AND created_at < $2::date + INTERVAL '1 day'
+      GROUP BY created_at::date
+    ), daily_return_cost AS (
+      SELECT sr.created_at::date AS date,
+        COALESCE(SUM(ROUND(p.cost * ri.quantity * si.qty_small_per_unit, 2)), 0) AS cost
+      FROM return_items ri JOIN sales_returns sr ON sr.id=ri.return_id AND sr.dist_id=ri.dist_id
+      JOIN sale_items si ON si.id=ri.sale_item_id AND si.dist_id=ri.dist_id
+      JOIN products p ON p.id=ri.product_id AND p.dist_id=ri.dist_id
+      WHERE ri.dist_id=$3 AND sr.created_at >= $1::date AND sr.created_at < $2::date + INTERVAL '1 day'
+      GROUP BY sr.created_at::date
+    ), daily_expenses AS (
+      SELECT expense_date AS date, COALESCE(SUM(amount), 0) AS total
+      FROM operating_expenses WHERE dist_id=$3 AND expense_date BETWEEN $1::date AND $2::date
+      GROUP BY expense_date
+    )
+    SELECT d.date,
+      COALESCE(ds.revenue, 0) AS sales,
+      COALESCE(dr.revenue, 0) AS returns,
+      COALESCE(ds.revenue, 0)-COALESCE(dr.revenue, 0) AS net_sales,
+      COALESCE(dsc.cost, 0)-COALESCE(drc.cost, 0) AS cost_of_sales,
+      COALESCE(ds.revenue, 0)-COALESCE(dr.revenue, 0)-COALESCE(dsc.cost, 0)+COALESCE(drc.cost, 0) AS gross_profit,
+      COALESCE(de.total, 0) AS expenses,
+      COALESCE(ds.revenue, 0)-COALESCE(dr.revenue, 0)-COALESCE(dsc.cost, 0)+COALESCE(drc.cost, 0)-COALESCE(de.total, 0) AS net_profit,
+      COUNT(*) FILTER (WHERE ds.date IS NOT NULL OR dr.date IS NOT NULL OR de.date IS NOT NULL) OVER ()::integer AS active_days,
+      ROUND(SUM(COALESCE(ds.revenue, 0)) OVER () /
+        NULLIF(COUNT(*) FILTER (WHERE ds.date IS NOT NULL OR dr.date IS NOT NULL OR de.date IS NOT NULL) OVER (), 0), 2)::text AS average_sales_per_day,
+      ROUND(SUM(COALESCE(ds.revenue, 0)-COALESCE(dr.revenue, 0)-COALESCE(dsc.cost, 0)+COALESCE(drc.cost, 0)-COALESCE(de.total, 0)) OVER () /
+        NULLIF(COUNT(*) FILTER (WHERE ds.date IS NOT NULL OR dr.date IS NOT NULL OR de.date IS NOT NULL) OVER (), 0), 2)::text AS average_net_profit_per_day
+    FROM days d
+    LEFT JOIN daily_sales ds ON ds.date=d.date
+    LEFT JOIN daily_sale_cost dsc ON dsc.date=d.date
+    LEFT JOIN daily_returns dr ON dr.date=d.date
+    LEFT JOIN daily_return_cost drc ON drc.date=d.date
+    LEFT JOIN daily_expenses de ON de.date=d.date
+    ORDER BY d.date
+  `, [from, to, req.user.distId]);
+
+  const headers = ['Tanggal', 'Penjualan', 'Retur penjualan', 'Penjualan bersih', 'HPP bersih', 'Laba kotor', 'Biaya operasional', 'Laba / rugi bersih'];
+  const data = rows.map((row) => [
+    row.date instanceof Date ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10),
+    Number(row.sales), Number(row.returns), Number(row.net_sales), Number(row.cost_of_sales),
+    Number(row.gross_profit), Number(row.expenses), Number(row.net_profit)
+  ]);
+  const averages = [
+    ['Hari aktif', rows[0].active_days],
+    ['Rata-rata penjualan per hari aktif', rows[0].average_sales_per_day === null ? 'Tidak tersedia' : Number(rows[0].average_sales_per_day)],
+    ['Rata-rata laba / rugi bersih per hari aktif', rows[0].average_net_profit_per_day === null ? 'Tidak tersedia' : Number(rows[0].average_net_profit_per_day)]
+  ];
+  const filename = `laporan-rugi-laba-${from}-${to}.${format}`;
+
+  if (format === 'csv') {
+    const csvEscape = (value) => {
+      const text = String(value ?? '');
+      return /[",;\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const summary = [
+      ['Periode', from, 'sampai', to],
+      ['Ringkasan', 'Nilai'],
+      ['Penjualan', data.reduce((sum, row) => sum + row[1], 0)],
+      ['Retur penjualan', data.reduce((sum, row) => sum + row[2], 0)],
+      ['Penjualan bersih', data.reduce((sum, row) => sum + row[3], 0)],
+      ['HPP bersih', data.reduce((sum, row) => sum + row[4], 0)],
+      ['Laba kotor', data.reduce((sum, row) => sum + row[5], 0)],
+      ['Biaya operasional', data.reduce((sum, row) => sum + row[6], 0)],
+      ['Laba / rugi bersih', data.reduce((sum, row) => sum + row[7], 0)],
+      ...averages,
+      [],
+      headers,
+      ...data
+    ];
+    const csv = '\uFEFF' + summary.map((row) => row.map(csvEscape).join(',')).join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    return res.send(csv);
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'WS Distribusi';
+  const detail = workbook.addWorksheet('Rugi Laba Harian');
+  detail.addRow([`Laporan Rugi Laba (${from} sampai ${to})`]);
+  detail.mergeCells('A1:H1');
+  detail.getRow(1).font = { bold: true, size: 14 };
+  detail.addRow(headers);
+  detail.addRow([]);
+  data.forEach((row) => detail.addRow(row));
+  detail.getRow(2).font = { bold: true };
+  detail.getRow(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+  detail.getRow(2).alignment = { horizontal: 'center' };
+  detail.columns.forEach((column) => { column.width = 22; });
+  detail.columns.slice(1).forEach((column) => {
+    column.numFmt = '#,##0.00';
+  });
+  detail.autoFilter = { from: 'A2', to: 'H2' };
+  detail.eachRow((row) => row.eachCell((cell) => { cell.border = { bottom: { style: 'thin', color: { argb: 'FFDDE5DF' } } }; }));
+
+  const summary = workbook.addWorksheet('Ringkasan');
+  summary.addRow(['Periode', `${from} sampai ${to}`]);
+  summary.addRow(['Keterangan', 'Nilai']);
+  [
+    ['Penjualan', data.reduce((sum, row) => sum + row[1], 0)],
+    ['Retur penjualan', data.reduce((sum, row) => sum + row[2], 0)],
+    ['Penjualan bersih', data.reduce((sum, row) => sum + row[3], 0)],
+    ['HPP bersih', data.reduce((sum, row) => sum + row[4], 0)],
+    ['Laba kotor', data.reduce((sum, row) => sum + row[5], 0)],
+    ['Biaya operasional', data.reduce((sum, row) => sum + row[6], 0)],
+    ['Laba / rugi bersih', data.reduce((sum, row) => sum + row[7], 0)],
+    ...averages
+  ].forEach((row) => summary.addRow(row));
+  summary.getRow(2).font = { bold: true };
+  summary.getColumn(1).width = 24;
+  summary.getColumn(2).width = 20;
+  summary.getColumn(2).numFmt = '#,##0.00';
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.send(Buffer.from(buffer));
 }));
 
 app.get('/api/reports', requireAdmin, asyncRoute(async (req, res) => {
@@ -3584,6 +4281,90 @@ app.get('/api/reports', requireAdmin, asyncRoute(async (req, res) => {
     topProducts: topProducts.rows
   });
 }));
+
+const financialReportDefinitions = {
+  sales: {
+    worksheet: 'Penjualan',
+    filename: 'laporan-penjualan.xlsx',
+    headers: ['Tanggal', 'No. faktur', 'Customer', 'Penjualan', 'Retur', 'Dibayar', 'Sisa piutang', 'Status', 'Sumber'],
+    moneyColumns: [4, 5, 6, 7],
+    values: (row) => [row.date, row.invoice_number, row.customer_name, Number(row.total), Number(row.returned_total),
+      Number(row.paid_amount), Number(row.due), row.status, row.source],
+    query: (distId, from, to) => pool.query(`SELECT to_char(s.created_at, 'YYYY-MM-DD') AS date, s.invoice_number,
+      COALESCE(c.name, 'Customer umum') AS customer_name, s.total, s.returned_total, s.paid_amount,
+      GREATEST(0, s.total - s.returned_total - s.paid_amount) AS due,
+      CASE s.status WHEN 'unpaid' THEN 'Belum lunas' WHEN 'partial' THEN 'Sebagian dibayar'
+        WHEN 'paid' THEN 'Lunas' WHEN 'partially_returned' THEN 'Sebagian retur' WHEN 'returned' THEN 'Diretur'
+        ELSE s.status END AS status,
+      CASE s.source WHEN 'android' THEN 'Aplikasi SFA' ELSE 'Admin' END AS source
+      FROM sales s LEFT JOIN customers c ON c.id=s.customer_id AND c.dist_id=s.dist_id
+      WHERE s.dist_id=$3 AND s.created_at >= $1::date AND s.created_at < $2::date + INTERVAL '1 day'
+      ORDER BY s.created_at DESC, s.id DESC`, [from, to, distId])
+  },
+  receivables: {
+    worksheet: 'Piutang',
+    filename: 'laporan-piutang.xlsx',
+    headers: ['Tanggal', 'No. faktur', 'Customer', 'Penjualan', 'Retur', 'Dibayar', 'Sisa piutang'],
+    moneyColumns: [4, 5, 6, 7],
+    values: (row) => [row.date, row.invoice_number, row.customer_name, Number(row.total), Number(row.returned_total),
+      Number(row.paid_amount), Number(row.due)],
+    query: (distId, from, to) => pool.query(`SELECT to_char(s.created_at, 'YYYY-MM-DD') AS date, s.invoice_number,
+      COALESCE(c.name, 'Customer umum') AS customer_name, s.total, s.returned_total, s.paid_amount,
+      GREATEST(0, s.total - s.returned_total - s.paid_amount) AS due
+      FROM sales s LEFT JOIN customers c ON c.id=s.customer_id AND c.dist_id=s.dist_id
+      WHERE s.dist_id=$3 AND s.created_at >= $1::date AND s.created_at < $2::date + INTERVAL '1 day'
+        AND GREATEST(0, s.total - s.returned_total - s.paid_amount) > 0
+      ORDER BY s.created_at DESC, s.id DESC`, [from, to, distId])
+  },
+  payables: {
+    worksheet: 'Hutang',
+    filename: 'laporan-hutang.xlsx',
+    headers: ['Tanggal PO', 'No. PO', 'Supplier', 'Total PO', 'Penerimaan barang', 'Dibayar', 'Saldo hutang'],
+    moneyColumns: [4, 6, 7],
+    values: (row) => [row.date, row.reference, row.supplier_name, Number(row.total), row.receipt_status, Number(row.paid_amount), Number(row.debt)],
+    query: (distId, from, to) => pool.query(`SELECT to_char(p.created_at, 'YYYY-MM-DD') AS date, p.reference,
+      s.name AS supplier_name, p.total, COALESCE(pay.paid_amount, 0) AS paid_amount,
+      p.total - COALESCE(pay.paid_amount, 0) AS debt,
+      CASE WHEN BOOL_AND(i.received_quantity=i.quantity) THEN 'Lengkap'
+        WHEN BOOL_OR(i.received_quantity > 0) THEN 'Sebagian' ELSE 'Belum diterima' END AS receipt_status
+      FROM purchases p JOIN suppliers s ON s.id=p.supplier_id AND s.dist_id=p.dist_id
+      LEFT JOIN purchase_items i ON i.purchase_id=p.id AND i.dist_id=p.dist_id
+      LEFT JOIN LATERAL (
+        SELECT SUM(amount) AS paid_amount FROM purchase_payments WHERE dist_id=p.dist_id AND purchase_id=p.id
+      ) pay ON TRUE
+      WHERE p.dist_id=$3 AND p.created_at >= $1::date AND p.created_at < $2::date + INTERVAL '1 day'
+      GROUP BY p.id, p.reference, s.name, pay.paid_amount
+      ORDER BY p.created_at DESC, p.id DESC`, [from, to, distId])
+  }
+};
+
+for (const [type, definition] of Object.entries(financialReportDefinitions)) {
+  app.get(`/api/reports/${type}`, requireAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema();
+    const { from, to } = reportPeriod(req.query);
+    const { rows } = await definition.query(req.user.distId, from, to);
+    res.json({ from, to, rows });
+  }));
+  app.get(`/api/reports/${type}/export`, requireAdmin, asyncRoute(async (req, res) => {
+    await ensureSchema();
+    const { from, to } = reportPeriod(req.query);
+    const { rows } = await definition.query(req.user.distId, from, to);
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'WS Distribusi';
+    const sheet = workbook.addWorksheet(definition.worksheet);
+    sheet.addRow(definition.headers);
+    rows.forEach((row) => sheet.addRow(definition.values(row)));
+    sheet.getRow(1).font = { bold: true };
+    sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE7F2EB' } };
+    sheet.getRow(1).alignment = { horizontal: 'center' };
+    sheet.columns = definition.headers.map((header, index) => ({
+      width: Math.max(14, Math.min(32, header.length + 4)),
+      ...(definition.moneyColumns.includes(index + 1) ? { style: { numFmt: '#,##0.00' } } : {})
+    }));
+    sheet.autoFilter = { from: 'A1', to: `${String.fromCharCode(64 + definition.headers.length)}1` };
+    await sendXlsx(res, workbook, definition.filename);
+  }));
+}
 
 app.use((error, req, res, next) => {
   if (!res.headersSent) {
