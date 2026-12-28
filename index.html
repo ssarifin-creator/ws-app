@@ -45,11 +45,37 @@
     .topbar {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 12px;
       color: #314440;
       font-size: .94rem;
       font-weight: 700;
       letter-spacing: .02em;
+    }
+
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .theme-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 0 12px;
+      border: 1px solid rgba(23, 102, 79, .18);
+      border-radius: 99px;
+      color: #314440;
+      background: rgba(255, 255, 255, .82);
+      font-size: .82rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .theme-toggle:hover {
+      border-color: var(--green);
     }
 
     .brand-logo {
@@ -114,7 +140,7 @@
 
     .app-grid {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
     }
 
@@ -154,10 +180,10 @@
     .app-card--accounting { --accent: #8056a3; --tint: #f0eafa; }
     .app-card--game { --accent: #c66b31; --tint: #fff0e4; }
     .app-card--tax { --accent: #ad4d62; --tint: #fae9ed; }
-    .app-card--donation { --accent: #d15d72; --tint: #fdebef; }
     .app-card--about { --accent: #4a7d70; --tint: #e7f2ef; }
     .app-card--hr { --accent: #5578a3; --tint: #edf3f9; }
     .app-card--ppob { --accent: #6f8d3b; --tint: #eff4e4; }
+    .app-card--subscribe { --accent: #8a5f9e; --tint: #f5edf8; }
     .app-card:hover,
     .app-card:focus-visible {
       transform: translateY(-5px) scale(1.035);
@@ -263,13 +289,64 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
     }
+
+    body[data-theme="dark"] {
+      color-scheme: dark;
+      color: #edf5f1;
+      background:
+        radial-gradient(ellipse at 85% 4%, rgba(39, 82, 67, .48), transparent 34rem),
+        #101914;
+    }
+
+    body[data-theme="dark"] .topbar,
+    body[data-theme="dark"] h1,
+    body[data-theme="dark"] .section-heading h2 {
+      color: #edf5f1;
+    }
+
+    body[data-theme="dark"] .intro,
+    body[data-theme="dark"] .section-heading span,
+    body[data-theme="dark"] footer {
+      color: #aab9b2;
+    }
+
+    body[data-theme="dark"] .brand-logo {
+      background: #edf4ef;
+    }
+
+    body[data-theme="dark"] .theme-toggle {
+      border-color: #4c6759;
+      color: #edf5f1;
+      background: #1b2822;
+    }
+
+    body[data-theme="dark"] .app-card {
+      border-color: rgba(169, 205, 187, .22);
+      background: radial-gradient(circle at 34% 25%, #26352e 0, #19251f 82%);
+      color: #edf5f1;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .05);
+    }
+
+    body[data-theme="dark"] .app-card::before {
+      border-color: rgba(169, 205, 187, .16);
+    }
+
+    body[data-theme="dark"] .app-card h3 {
+      color: #edf5f1;
+    }
   </style>
 </head>
 <body>
   <main class="page">
     <header class="topbar">
-      <img class="brand-logo" src="./Image/wisdom-sun-logo.png" alt="Logo Wisdom Sun">
-      <span>Workspace</span>
+      <div class="topbar-brand">
+        <img class="brand-logo" src="./Image/wisdom-sun-logo.png" alt="Logo Wisdom Sun">
+        <span>Workspace</span>
+      </div>
+      <button class="theme-toggle" type="button" id="launcher-theme-toggle" aria-label="Aktifkan mode malam">
+        <span id="launcher-theme-icon" aria-hidden="true">☾</span>
+        <span id="launcher-theme-label">Mode malam</span>
+      </button>
     </header>
 
     <section class="hero" aria-labelledby="page-title">
@@ -284,25 +361,25 @@
         <span>Workspace lokal</span>
       </div>
       <div class="app-grid">
-        <a class="app-card app-card--pos" href="https://wspos.wsaplikasi.tech/" target="_blank" rel="noopener noreferrer">
+        <a class="app-card app-card--pos" href="https://wspos.wsaplikasi.id/" target="_blank" rel="noopener noreferrer">
           <div class="card-top"><span class="app-mark" aria-hidden="true">POS</span><span class="arrow" aria-hidden="true">↗</span></div>
           <h3>WS POS</h3>
           <p>Point of Sale dan pengelolaan operasional grosir.</p>
         </a>
-        <a class="app-card app-card--distribution" href="https://wsdist.wsaplikasi.tech/" target="_blank" rel="noopener noreferrer">
+        <a class="app-card app-card--distribution" href="https://wsdist.wsaplikasi.id/" target="_blank" rel="noopener noreferrer">
           <div class="card-top"><span class="app-mark" aria-hidden="true">DIST</span><span class="arrow" aria-hidden="true">↗</span></div>
           <h3>WS Distribusi</h3>
           <p>Kelola stok, pembelian, penjualan, dan piutang distributor.</p>
         </a>
-        <a class="app-card app-card--donation" href="https://wsaplikasi.tech/donasi/" target="_blank" rel="noopener noreferrer">
-          <div class="card-top"><span class="app-mark" aria-hidden="true">DONASI</span><span class="arrow" aria-hidden="true">↗</span></div>
-          <h3>Donasi</h3>
-          <p>Buka halaman donasi WS POS.</p>
-        </a>
-        <a class="app-card app-card--about" href="https://wsaplikasi.tech/tentang/" target="_blank" rel="noopener noreferrer">
+        <a class="app-card app-card--about" href="https://wsaplikasi.id/tentang/" target="_blank" rel="noopener noreferrer">
           <div class="card-top"><span class="app-mark" aria-hidden="true">INFO</span><span class="arrow" aria-hidden="true">↗</span></div>
           <h3>Tentang</h3>
           <p>Lihat informasi dan profil pengembang WS POS.</p>
+        </a>
+        <a class="app-card app-card--subscribe" href="/pendaftaran/" target="_blank" rel="noopener noreferrer">
+          <div class="card-top"><span class="app-mark" aria-hidden="true">PRO</span><span class="arrow" aria-hidden="true">↗</span></div>
+          <h3>Berlangganan App</h3>
+          <p>Lihat paket langganan aplikasi Workspace WS.</p>
         </a>
       </div>
     </section>
@@ -312,5 +389,34 @@
       <span>© Wisdom Sun</span>
     </footer>
   </main>
+  <script>
+    if (['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+      document.querySelector('.app-card--pos').href = 'http://localhost:8080/';
+      document.querySelector('.app-card--distribution').href = 'http://localhost:8081/';
+    }
+
+    const themeToggle = document.getElementById('launcher-theme-toggle');
+    const themeIcon = document.getElementById('launcher-theme-icon');
+    const themeLabel = document.getElementById('launcher-theme-label');
+
+    function applyLauncherTheme(theme) {
+      const isDark = theme === 'dark';
+      document.body.dataset.theme = isDark ? 'dark' : 'light';
+      document.cookie = `ws_theme=${isDark ? 'dark' : 'light'}; path=/; SameSite=Lax`;
+      localStorage.setItem('ws-theme', isDark ? 'dark' : 'light');
+      themeIcon.textContent = isDark ? '☀' : '☾';
+      themeLabel.textContent = isDark ? 'Mode terang' : 'Mode malam';
+      themeToggle.setAttribute('aria-label', isDark ? 'Aktifkan mode terang' : 'Aktifkan mode malam');
+      themeToggle.setAttribute('title', isDark ? 'Mode terang' : 'Mode malam');
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#101914' : '#102b27');
+    }
+
+    applyLauncherTheme(localStorage.getItem('ws-launcher-theme') || 'light');
+    themeToggle.addEventListener('click', () => {
+      const nextTheme = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('ws-launcher-theme', nextTheme);
+      applyLauncherTheme(nextTheme);
+    });
+  </script>
 </body>
 </html>
