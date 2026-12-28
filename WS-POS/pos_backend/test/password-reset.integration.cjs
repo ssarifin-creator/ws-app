@@ -78,6 +78,14 @@ async function worker() {
     assert.equal(expiredTrialLogin.status, 200);
     const blockedData = await fetch(`${base}/api/users`, { headers: { Cookie: expiredTrialLogin.cookie } });
     assert.equal(blockedData.status, 403);
+    await pool.query('ALTER TABLE ws_pos.users DROP CONSTRAINT users_status_trial_check');
+    await pool.query('ALTER TABLE ws_pos.users ALTER COLUMN status_trial DROP DEFAULT');
+    await pool.query("ALTER TABLE ws_pos.users ALTER COLUMN status_trial TYPE BOOLEAN USING status_trial='trial'");
+    await pool.query('UPDATE ws_pos.grosir SET trial_days=NULL');
+    assert.equal((await request('/api/login', credentials)).status, 200);
+    await pool.query("ALTER TABLE ws_pos.users ALTER COLUMN status_trial TYPE TEXT USING CASE WHEN status_trial THEN 'trial' ELSE 'berlangganan' END");
+    await pool.query("ALTER TABLE ws_pos.users ALTER COLUMN status_trial SET DEFAULT 'berlangganan'");
+    await pool.query('UPDATE ws_pos.grosir SET trial_days=7');
     await pool.query("UPDATE ws_pos.users SET status_trial='berlangganan'");
     await pool.query("UPDATE ws_pos.grosir SET st_app='Subscribe'");
     assert.equal((await request('/api/forgot-password', { email: credentials.email })).status, 503);

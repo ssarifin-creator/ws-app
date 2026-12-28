@@ -870,7 +870,8 @@ app.post('/api/login', asyncRoute(async (req, res) => {
     `SELECT u.id,u.email,u.password_hash,u.grosir_id,
       CASE WHEN g.trial_days IS NOT NULL THEN COALESCE(LOWER(TRIM(g.st_app)),'trial')='trial'
         AND (g.tgl_trial IS NULL OR CURRENT_DATE >= g.tgl_trial + g.trial_days)
-      ELSE u.status_trial='trial' AND CURRENT_DATE >= u.tanggal_trial + 7 END AS trial_expired
+      ELSE LOWER(u.status_trial::text) IN ('trial','true')
+        AND CURRENT_DATE >= (u.tanggal_trial + INTERVAL '7 days')::date END AS trial_expired
       FROM users u LEFT JOIN grosir g ON g.grosir_id=u.grosir_id WHERE LOWER(u.email)=LOWER($1) LIMIT 1`,
     [email]
   );
