@@ -79,9 +79,11 @@
       document.body.dataset.theme = theme === 'dark' ? 'dark' : 'light';
     }
     const themeCookie = document.cookie.split('; ').find(row => row.startsWith('ws_theme='));
-    const posTheme = themeCookie?.split('=')[1] === 'dark' ? 'dark'
+    const cookieTheme = themeCookie?.split('=')[1];
+    const posTheme = cookieTheme !== undefined ? cookieTheme === 'dark' ? 'dark' : 'light'
       : localStorage.getItem('ws-theme') === 'dark' ? 'dark' : 'light';
     applyPosTheme(posTheme);
+    localStorage.setItem('ws-theme', posTheme);
     const requestedPage = new URLSearchParams(window.location.search).get('page');
     let resetToken = new URLSearchParams(window.location.hash.slice(1)).get('reset-password');
     let loginNavigationVersion = 0;

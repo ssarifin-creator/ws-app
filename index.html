@@ -402,7 +402,11 @@
     function applyLauncherTheme(theme) {
       const isDark = theme === 'dark';
       document.body.dataset.theme = isDark ? 'dark' : 'light';
-      document.cookie = `ws_theme=${isDark ? 'dark' : 'light'}; path=/; SameSite=Lax`;
+      const hostname = window.location.hostname.toLowerCase();
+      const cookieDomain = hostname === 'wsaplikasi.id' || hostname.endsWith('.wsaplikasi.id')
+        ? '; Domain=.wsaplikasi.id' : '';
+      const secureCookie = window.location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `ws_theme=${isDark ? 'dark' : 'light'}; Path=/; SameSite=Lax; Max-Age=31536000${cookieDomain}${secureCookie}`;
       localStorage.setItem('ws-theme', isDark ? 'dark' : 'light');
       themeIcon.textContent = isDark ? '☀' : '☾';
       themeLabel.textContent = isDark ? 'Mode terang' : 'Mode malam';
