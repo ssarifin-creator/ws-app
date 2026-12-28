@@ -5,6 +5,12 @@ Aplikasi POS ini dipisah menjadi dua proyek mandiri:
 - `pos_frontend`: frontend statis dan server web lokal.
 - `pos_backend`: API Express dan koneksi PostgreSQL.
 
+Pendaftaran toko dan halaman pendaftaran aplikasi menerima kode referensi Agen WS opsional (`referralCode`). Kode agen aktif tersimpan di `ws_pos.grosir.referral_code` (serta distributor jika mendaftar WS Distribusi melalui halaman pendaftaran aplikasi). Konfigurasi database agen dan perhitungan fee dijelaskan pada [modul Agen WS](../administrator/README.md#agen-ws). Sertakan folder `shared` saat deployment backend.
+
+Menu **Pembayaran Sewa** menampilkan harga POS dan rekening pengembang dari **Master > Setup Sistem** Administrator. Harga serta rekening harus lengkap sebelum client dapat mengunggah bukti JPG/PNG/WebP maksimal 2 MB, tanggal, periode, dan referensi unik. Nominal mengikuti paket yang dipilih; jika harga atau rekening berubah setelah halaman dibuka, muat ulang atau hubungi administrator jika sudah transfer. Status awal menunggu konfirmasi; Administrator memeriksa lewat **Agen WS > Transaksi > Konfirmasi Pembayaran**. Client tanpa agen juga didukung; fee hanya dihitung setelah konfirmasi untuk client yang terhubung ke agen. Riwayat dibatasi ke grosir sesi aktif. Jalankan setup Administrator dan mulai ulang backend setelah pembaruan; lihat [API pembayaran sewa](../administrator/README.md#api-pembayaran-sewa).
+
+Setiap bukti yang berhasil disimpan mengirim email pemberitahuan ke `ssarifin@gmail.com` melalui SMTP backend POS; konfigurasikan variabel SMTP seperti untuk reset password. Email hanya pemberitahuan, bukan konfirmasi pembayaran atau lampiran bukti. Jika pengiriman gagal, bukti tetap tersimpan dan pengguna diminta menghubungi Administrator tanpa mengirim ulang; email tidak dicoba ulang otomatis.
+
 ## Menjalankan aplikasi
 
 Pastikan Node.js dan PostgreSQL tersedia, lalu buat database `ws_app`.
@@ -59,3 +65,9 @@ Menu **Tentang** pada menu utama menjelaskan fungsi WS POS, fitur operasionalnya
 Logo Wisdom Sun untuk tab browser, halaman masuk, navigasi aplikasi, dan dokumen cetak menggunakan `pos_frontend/public/images/wisdom-sun-logo.png`, yang disamakan dengan aset dari folder `Image`.
 
 Kolom `ws_pos.grosir.tgl_akses` menyimpan waktu login terakhir (`TIMESTAMPTZ`) dan hanya diperbarui setelah email dan password berhasil diverifikasi. Nilainya juga dikirim pada respons API profil grosir.
+
+Pengelolaan pusat user dan grosir tersedia di [Administrator WS](../administrator/README.md). Jika email, password, atau grosir user diubah, atau user dihapus melalui administrator, sesi user tidak berlaku pada permintaan berikutnya.
+# Masa trial
+
+Pendaftaran trial baru mengikuti jumlah hari di **Master > Setup Sistem** Administrator. Setelah masa trial berakhir, pengguna tetap dapat login untuk mengakses pembayaran sewa dan chat, tetapi operasi lainnya dibatasi sampai pembayaran POS dikonfirmasi. Perubahan pengaturan tidak mengubah trial yang sudah berjalan. Jalankan setup Administrator, konfigurasi `ADMIN_DATABASE_URL` pada backend POS, lalu mulai ulang backend setelah pembaruan.
+

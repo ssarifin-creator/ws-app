@@ -23,7 +23,6 @@
         </div>
         <button class="btn btn-primary" type="submit">Masuk</button>
       </form>
-      <p class="login-register-link">Belum punya akun? <a href="/?page=register">Daftar</a></p>
     </div>
     <div id="register-view" hidden>
       <h1 class="login-title" id="register-title">Daftar Toko</h1>
@@ -41,6 +40,7 @@
           <input id="register-store-photo" name="foto_toko" type="file" accept="image/jpeg,image/png,image/webp">
           <small class="donation-help">Format JPG, PNG, atau WebP; maksimal 2 MB.</small>
         </div>
+        <div class="field"><label for="register-referral">Kode referensi agen (opsional)</label><input id="register-referral" name="referralCode" type="text" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 digit angka" autocomplete="off"></div>
         <div class="field"><label for="register-email">Email</label><input id="register-email" name="email" type="email" autocomplete="email" maxlength="254" required></div>
         <div class="field">
           <label for="register-password">Password</label>

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/ws.css?v=password-reset">
+  <link rel="stylesheet" href="/ws.css?v=chat-single-screen-v9">
   <script src="/config.js"></script>
   <script src="/donasi/donation.js"></script>
 </head>
@@ -21,6 +21,7 @@
       <div class="nav-label">Menu utama</div>
       <nav class="nav-list" aria-label="Navigasi utama">
         <button class="nav-item" data-nav="wholesale"><span class="nav-icon">◎</span>Profile</button>
+        <button class="nav-item" data-nav="support"><span class="nav-icon">💬</span>Chat Admin</button>
         <button class="nav-item active" data-nav="dashboard"><span class="nav-icon">◫</span>Ringkasan</button>
         <div class="nav-group">
           <button class="nav-item nav-parent" data-nav="masters" aria-expanded="false" aria-controls="master-submenu"><span class="nav-parent-label"><span class="nav-icon">▦</span>Master</span><span class="nav-chevron" aria-hidden="true">⌄</span></button>
@@ -49,13 +50,22 @@
             <button class="nav-subitem" data-report-tab="suppliers">Daftar Supplier</button>
           </div>
         </div>
-        <button class="nav-item" data-nav="about"><span class="nav-icon">ⓘ</span>Tentang</button>
-        <a href="http://localhost:3101/" class="nav-item" target="_blank" rel="noopener noreferrer"><span class="nav-icon">⚙</span>Backend</a>
       </nav>
       <div class="side-bottom"><div class="side-status"><span class="status-dot"></span><span id="db-status">Memeriksa koneksi</span></div><div>WS POS · Sistem kasir</div></div>
     </aside>
     <main>
-      <header class="topbar"><div class="crumb">WS POS <span aria-hidden="true">/</span> <span id="crumb-current">Ringkasan</span></div><div class="top-actions"><span class="today-label" id="today-label"></span><div class="avatar" id="user-avatar">WS</div><button class="btn btn-secondary btn-sm" data-action="logout">Keluar</button></div></header>
+      <header class="topbar">
+        <div class="crumb">WS POS <span aria-hidden="true">/</span> <span id="crumb-current">Ringkasan</span></div>
+        <div class="top-actions">
+          <span class="today-label" id="today-label"></span>
+          <div class="avatar" id="user-avatar">WS</div>
+          <button class="btn btn-secondary btn-sm" data-action="logout">Keluar</button>
+          <div class="subscription-stack" id="subscription-stack">
+            <div class="subscription-badge" id="subscription-status" hidden></div>
+            <button class="subscription-payment-button" type="button" data-nav="rental-payments">Pembayaran Sewa</button>
+          </div>
+        </div>
+      </header>
       <div class="page-head"><div><h1 id="page-title">Ringkasan</h1><p id="page-description">Pantau aktivitas dan performa toko hari ini.</p></div><div id="page-action"></div></div>
       <div class="notice" id="notice"></div>
       <section id="page-content"><div class="loading">Memuat data toko...</div></section>
@@ -64,11 +74,19 @@
   <div class="modal-backdrop" id="modal-backdrop" role="dialog" aria-modal="true"><div class="modal" id="modal"></div></div>
   <div class="toast" id="toast" role="status"></div>
   <script>
+    function applyPosTheme(theme) {
+      document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+      document.body.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+    }
+    const themeCookie = document.cookie.split('; ').find(row => row.startsWith('ws_theme='));
+    const posTheme = themeCookie?.split('=')[1] === 'dark' ? 'dark'
+      : localStorage.getItem('ws-theme') === 'dark' ? 'dark' : 'light';
+    applyPosTheme(posTheme);
     const requestedPage = new URLSearchParams(window.location.search).get('page');
     let resetToken = new URLSearchParams(window.location.hash.slice(1)).get('reset-password');
     let loginNavigationVersion = 0;
     if (resetToken !== null) history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    const state = { page: requestedPage === 'donation' ? 'donation' : requestedPage === 'wholesale' ? 'wholesale' : requestedPage === 'about' ? 'about' : 'dashboard', masterTab: 'products', masterMenuOpen: false, reportMenuOpen: false, transactionMenuOpen: false, reportTab: 'sales', reportTemplate: '', aboutTemplate: '', grosirProfileTemplate: '', grosirProfile: null, reportFrom: '', reportTo: '', products: [], suppliers: [], customers: [], users: [], sales: [], returns: [], returnableSales: [], purchaseOrders: [], saleItems: [], purchaseOrderItems: [], catalogCategory: '', reportProducts: [], reportCustomers: [], reportSuppliers: [], dashboard: null, report: null, search: '' };
+    const state = { page: requestedPage === 'donation' ? 'donation' : requestedPage === 'wholesale' ? 'wholesale' : requestedPage === 'about' ? 'about' : 'dashboard', trialExpired: false, masterTab: 'products', masterMenuOpen: false, reportMenuOpen: false, transactionMenuOpen: false, reportTab: 'sales', reportTemplate: '', aboutTemplate: '', grosirProfileTemplate: '', grosirProfile: null, reportFrom: '', reportTo: '', products: [], suppliers: [], customers: [], users: [], sales: [], returns: [], returnableSales: [], purchaseOrders: [], saleItems: [], purchaseOrderItems: [], catalogCategory: '', reportProducts: [], reportCustomers: [], reportSuppliers: [], dashboard: null, report: null, search: '' };
     const titles = {
       dashboard: ['Ringkasan', 'Pantau aktivitas dan performa toko hari ini.'], masters: ['Master', 'Kelola produk, supplier, dan customer toko.'],
       'purchase-orders': ['PO', 'Kelola purchase order dan penerimaan barang dari supplier.'],
@@ -76,6 +94,8 @@
       sales: ['Penjualan', 'Catat transaksi dan perbarui stok secara otomatis.'],
       returns: ['Retur penjualan', 'Catat barang yang dikembalikan, perbarui stok, dan cetak dokumen retur.'],
       wholesale: ['Profile', 'Kelola informasi grosir dan pemilik toko.'],
+      support: ['Chat Administrator', 'Kirim pesan atau laporan masalah kepada Administrator.'],
+      'rental-payments': ['Pembayaran Sewa', 'Unggah bukti pembayaran sewa aplikasi untuk diperiksa Administrator.'],
       reports: ['Laporan penjualan', 'Tinjau pendapatan dan produk terlaris berdasarkan periode.'],
       about: ['Tentang', 'Informasi mengenai WS POS dan fitur utamanya.'],
       donation: ['Donasi', 'Dukung pengembangan dan pemeliharaan WS POS.']
@@ -278,7 +298,27 @@
       document.getElementById('login-screen').setAttribute('aria-labelledby', 'reset-title');
       document.getElementById('reset-error').hidden = true;
     }
-    function showApplication(user) {
+    function applyTrialLock(expired) {
+      state.trialExpired = expired;
+      document.querySelectorAll('[data-nav]').forEach((item) => {
+        const allowed = item.dataset.nav === 'rental-payments' || item.dataset.nav === 'support';
+        item.disabled = expired && !allowed;
+        item.classList.toggle('trial-locked', expired && !allowed);
+        item.setAttribute('aria-disabled', String(expired && !allowed));
+      });
+      document.querySelectorAll('[data-master-tab], [data-report-tab], [data-transaction-tab]').forEach((item) => {
+        item.disabled = expired;
+        item.classList.toggle('trial-locked', expired);
+      });
+      if (expired) {
+        state.page = 'rental-payments';
+        state.masterMenuOpen = false;
+        state.reportMenuOpen = false;
+        state.transactionMenuOpen = false;
+        if (typeof loadPage === 'function') loadPage();
+      }
+    }
+    async function showApplication(user) {
       document.getElementById('login-screen').hidden = true;
       document.getElementById('app-shell').hidden = false;
       document.getElementById('login-error').hidden = true;
@@ -286,6 +326,39 @@
       const avatar = document.getElementById('user-avatar');
       avatar.textContent = String(user.email || 'WS').slice(0, 2).toUpperCase();
       avatar.title = user.email || 'Pengguna';
+      try {
+        const profile = await api('/api/grosir/profile');
+        const status = String(profile.st_app || '').toLowerCase();
+        const statusElement = document.getElementById('subscription-status');
+        let trialExpired = false;
+        if (status === 'trial' && profile.tgl_trial) {
+          const [year, month, day] = String(profile.tgl_trial).slice(0, 10).split('-').map(Number);
+          const start = Date.UTC(year, month - 1, day);
+          const nowParts = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }).split('-').map(Number);
+          const today = Date.UTC(nowParts[0], nowParts[1] - 1, nowParts[2]);
+          const elapsedDays = Math.max(0, Math.floor((today - start) / 86400000));
+          const remaining = Math.max(0, Number(profile.trial_days || 0) - elapsedDays);
+          trialExpired = remaining <= 0;
+          statusElement.hidden = false;
+          statusElement.textContent = remaining > 0 ? `TRIAL · SISA ${remaining} HARI` : 'TRIAL · MASA HABIS';
+        } else if (status === 'subscribe' || status === 'berlangganan') {
+          statusElement.hidden = false;
+          const rentalPeriod = String(profile.rental_period || '').trim();
+          statusElement.textContent = /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(rentalPeriod)
+            ? `BERLANGGANAN · PERIODE ${rentalPeriod}`
+            : 'BERLANGGANAN';
+        } else if (status === 'trial') {
+          trialExpired = true;
+          statusElement.hidden = false;
+          statusElement.textContent = 'TRIAL · MASA HABIS';
+        } else {
+          statusElement.hidden = true;
+        }
+        applyTrialLock(trialExpired);
+      } catch (error) {
+        document.getElementById('subscription-status').textContent = 'STATUS TIDAK TERSEDIA';
+        applyTrialLock(false);
+      }
     }
     async function startApplication() {
       const navigationVersion = loginNavigationVersion;
@@ -301,7 +374,7 @@
           else showLogin();
           return;
         }
-        showApplication(session.user);
+        await showApplication(session.user);
         await checkConnection();
       } catch (error) {
         if (navigationVersion !== loginNavigationVersion) return;
@@ -359,6 +432,18 @@
             ? '<button class="btn btn-secondary" data-action="print-report">Cetak laporan</button>'
             : '';
       try {
+        if (state.page === 'support') {
+          state.supportThread = null;
+          state.supportThread = await api('/api/support/thread');
+        }
+        if (state.page === 'rental-payments') {
+          state.rentalPayments = null;
+          state.rentalSettings = null;
+          state.grosirProfile = null;
+          [state.rentalPayments,state.rentalSettings,state.grosirProfile] = await Promise.all([
+            api('/api/rental-payments'),api('/api/rental-payments/settings'),api('/api/grosir/profile')
+          ]);
+        }
         if (state.page === 'wholesale') {
           state.grosirProfileTemplate = '';
           state.grosirProfile = null;
@@ -415,6 +500,11 @@
     function renderPage() {
       const target = document.getElementById('page-content');
       if (state.page === 'dashboard') target.innerHTML = renderDashboard();
+      else if (state.page === 'rental-payments') target.innerHTML = renderRentalPayments();
+      else if (state.page === 'support') {
+        target.innerHTML = renderSupportChat();
+        requestAnimationFrame(scrollSupportChatToBottom);
+      }
       else if (state.page === 'wholesale') target.innerHTML = renderGrosirProfilePage();
       else if (state.page === 'masters') target.innerHTML = renderMasterPage();
       else if (state.page === 'about') target.innerHTML = state.aboutTemplate || '<section class="panel empty"><strong>Halaman Tentang belum tersedia</strong>Konten halaman belum dapat dimuat.</section>';
@@ -424,6 +514,80 @@
       else if (state.page === 'goods-receipts') target.innerHTML = renderGoodsReceiptTable();
       else if (state.page === 'returns') target.innerHTML = renderReturnsTable();
       else target.innerHTML = renderReportsPage();
+    }
+
+    function scrollSupportChatToBottom() {
+      const messages = document.querySelector('.support-chat-messages');
+      if (messages) {
+        messages.scrollTop = messages.scrollHeight;
+        requestAnimationFrame(() => { messages.scrollTop = messages.scrollHeight; });
+        setTimeout(() => { messages.scrollTop = messages.scrollHeight; }, 50);
+      }
+    }
+
+    async function refreshSupportChat() {
+      if (state.page !== 'support') return;
+      const draft = document.querySelector('.support-chat-form input')?.value || '';
+      try {
+        state.supportThread = await api('/api/support/thread');
+        document.getElementById('page-content').innerHTML = renderSupportChat();
+        const input = document.querySelector('.support-chat-form input');
+        if (input) input.value = draft;
+        requestAnimationFrame(scrollSupportChatToBottom);
+      } catch (_) {}
+    }
+
+    function renderSupportChat() {
+      if (!state.supportThread) return '<section class="panel empty">Percakapan belum dapat dimuat.</section>';
+      const messages = state.supportThread.messages || [];
+      return `<section class="support-chat-shell"><aside class="support-chat-info"><div class="support-brand"><span>💬</span><strong>Chat Administrator</strong></div><p>Laporkan kendala aplikasi, pembayaran, atau data operasional. Pesan disimpan dan dapat dibalas oleh Administrator.</p></aside><section class="support-chat-panel"><div class="support-chat-messages">${messages.length ? messages.map(message => `<article class="support-message ${message.sender_type === 'client' ? 'sent' : 'received'}"><div>${escapeHtml(message.body)}</div><small>${escapeHtml(message.created_at)}</small></article>`).join('') : '<div class="support-chat-empty">Belum ada percakapan. Mulai dengan pesan kepada Administrator.</div>'}</div><form class="support-chat-form" data-form="support-message"><input name="body" maxlength="2000" placeholder="Tulis pesan..." required><button class="btn btn-primary" type="submit">Kirim</button></form></section></section>`;
+    }
+
+    function renderRentalPayments() {
+      if (!state.rentalPayments || !state.rentalSettings) return '<section class="panel empty">Data pembayaran sewa gagal dimuat. Periksa pesan kesalahan.</section>';
+      const date = formatDateInput(new Date());
+      const paymentMoney = new Intl.NumberFormat('id-ID', { style:'currency', currency:'IDR', maximumFractionDigits:2 });
+      const settings = state.rentalSettings;
+      const history = `<section class="panel"><div class="panel-head"><h2>Riwayat pembayaran sewa</h2></div>
+        ${state.rentalPayments.length ? `<div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Periode</th><th>Nominal</th><th>Referensi</th><th>Status</th></tr></thead><tbody>${state.rentalPayments.map(row=>`<tr><td>${escapeHtml(row.payment_date)}</td><td>${escapeHtml(row.period)}</td><td>${paymentMoney.format(Number(row.amount))}</td><td>${escapeHtml(row.payment_reference)}</td><td>${row.status === 'confirmed' ? 'Dikonfirmasi' : 'Menunggu konfirmasi'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Belum ada pembayaran sewa.</div>'}</section>`;
+      if (!settings.configured) return `<section class="panel empty">Harga atau rekening pembayaran belum lengkap. Hubungi administrator.</section>${history}`;
+      const profile = state.grosirProfile || {};
+      const initialDuration = profile.subscription_duration === '12' ? '12' : profile.subscription_duration === '1' ? '1' : '1';
+      const initialAmount = initialDuration === '12' ? settings.yearlyPrice : settings.monthlyPrice;
+      const status = String(profile.st_app || '').toLowerCase();
+      const activePackage = status === 'trial' ? 'Trial 30 Hari' : initialDuration === '12' ? 'WS POS · 1 Tahun' : 'WS POS · 1 Bulan';
+      return `<main class="payment-shell">
+        <aside class="payment-info">
+          <div class="payment-brand"><img src="/images/wisdom-sun-logo.png?v=wisdom-sun-logo" alt="Wisdom Sun"><strong>WS APLIKASI</strong></div>
+          <h2>Pilih Paket Berlangganan</h2>
+          <p>Lengkapi bukti transfer untuk mengaktifkan atau memperpanjang WS POS.</p>
+          <div class="payment-current"><span>Paket saat ini</span><strong>${escapeHtml(activePackage)}</strong></div>
+          <div class="payment-current"><span>Rekening pengembang</span><strong>${escapeHtml(settings.bankName)} · ${escapeHtml(settings.bankAccount)}</strong><span>Atas nama ${escapeHtml(settings.bankHolder)}</span></div>
+          <div class="payment-price-table">
+            <button type="button" class="payment-price-option ${initialDuration === '1' ? 'selected' : ''}" data-payment-duration="1" data-payment-amount="${escapeHtml(settings.monthlyPrice)}"><span>1 BULAN</span><strong>${paymentMoney.format(Number(settings.monthlyPrice))}</strong></button>
+            <button type="button" class="payment-price-option ${initialDuration === '12' ? 'selected' : ''}" data-payment-duration="12" data-payment-amount="${escapeHtml(settings.yearlyPrice)}"><span>1 TAHUN</span><strong>${paymentMoney.format(Number(settings.yearlyPrice))}</strong></button>
+          </div>
+        </aside>
+        <section class="payment-form-panel">
+          <h2>Konfirmasi Pembayaran</h2>
+          <form class="rental-payment-form payment-form" data-form="rental-payment" data-request-id="${crypto.randomUUID()}">
+            <input type="hidden" name="durationMonths" id="rental-duration" value="${escapeHtml(initialDuration)}">
+            <input type="hidden" name="configVersion" value="${escapeHtml(settings.version)}">
+            <div class="field"><label for="rental-name">Nama Grosir</label><input id="rental-name" value="${escapeHtml(profile.nama_grosir || '')}" readonly></div>
+            <div class="field"><label for="rental-owner">Nama Pemilik</label><input id="rental-owner" value="${escapeHtml(profile.owner || '')}" readonly></div>
+            <div class="field"><label for="rental-phone">No. telepon</label><input id="rental-phone" value="${escapeHtml(profile.no_telp || '')}" readonly></div>
+            <div class="field"><label for="rental-address">Alamat Grosir</label><textarea id="rental-address" readonly>${escapeHtml(profile.alamat || '')}</textarea></div>
+            <div class="field"><label for="rental-email">Email</label><input id="rental-email" value="${escapeHtml(profile.email || '')}" readonly></div>
+            <div class="field"><label for="rental-period">Periode sewa</label><input id="rental-period" name="period" type="month" value="${date.slice(0,7)}" required></div>
+            <div class="field"><label for="rental-amount">Nilai yang ditransfer</label><input id="rental-amount" name="amount" type="number" value="${escapeHtml(initialAmount)}" readonly required></div>
+            <div class="field"><label for="rental-date">Tanggal transfer</label><input id="rental-date" name="paymentDate" type="date" value="${date}" required></div>
+            <div class="field"><label for="rental-reference">Referensi / nomor bukti transfer</label><input id="rental-reference" name="paymentReference" maxlength="100" required></div>
+            <div class="field field-full"><label for="rental-proof">Foto bukti transfer</label><input id="rental-proof" name="proofPhoto" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+            <div class="field field-full"><label for="rental-note">Catatan</label><textarea id="rental-note" name="note" maxlength="300"></textarea></div>
+            <button class="btn btn-primary payment-submit" type="submit">Aktivkan pembayaran</button>
+          </form>
+        </section>
+      </main>${history}`;
     }
 
     function saleStatusLabel(status) {
@@ -991,14 +1155,18 @@
         printWindow.print();
       });
     }
-    function notify(message, error = false) {
+    function notify(message, error = false, duration = 3000) {
       const toast = document.getElementById('toast'); toast.textContent = message; toast.classList.toggle('error', error); toast.classList.add('show');
-      clearTimeout(window.toastTimer); window.toastTimer = setTimeout(() => toast.classList.remove('show'), 3000);
+      clearTimeout(window.toastTimer); window.toastTimer = setTimeout(() => toast.classList.remove('show'), duration);
     }
 
     document.addEventListener('click', async (event) => {
       const nav = event.target.closest('[data-nav]');
       if (nav) {
+        if (state.trialExpired && !['rental-payments','support'].includes(nav.dataset.nav)) {
+          notify('Masa trial telah berakhir. Gunakan menu Pembayaran Sewa untuk melanjutkan.', true);
+          return;
+        }
         if (nav.dataset.nav === 'masters') {
           state.masterMenuOpen = !state.masterMenuOpen;
           await loadPage();
@@ -1028,6 +1196,15 @@
       if (reportTab) { state.page = 'reports'; state.reportMenuOpen = true; state.reportTab = reportTab.dataset.reportTab; state.search = ''; await loadPage(); return; }
       const transactionTab = event.target.closest('[data-transaction-tab]');
       if (transactionTab) { state.page = transactionTab.dataset.transactionTab; state.transactionMenuOpen = true; state.search = ''; await loadPage(); return; }
+      const paymentOption = event.target.closest('[data-payment-duration]');
+      if (paymentOption) {
+        document.querySelectorAll('[data-payment-duration]').forEach((option) => option.classList.toggle('selected', option === paymentOption));
+        document.getElementById('rental-duration').value = paymentOption.dataset.paymentDuration;
+        document.getElementById('rental-amount').value = paymentOption.dataset.paymentAmount;
+        const amountLabel = document.querySelector('.payment-current strong');
+        if (amountLabel) amountLabel.textContent = paymentOption.dataset.paymentDuration === '12' ? 'WS POS · 1 Tahun' : 'WS POS · 1 Bulan';
+        return;
+      }
       const categoryTab = event.target.closest('[data-category]');
       if (categoryTab) {
         state.catalogCategory = categoryTab.dataset.category;
@@ -1210,11 +1387,39 @@
 
     document.addEventListener('submit', async (event) => {
       const form = event.target; if (!form.matches('[data-form]')) return; event.preventDefault();
+      if (form.dataset.form === 'rental-payment') {
+        if (form.dataset.saving === 'true') return;
+        form.dataset.saving = 'true';
+      }
       const submitButtons = [...form.querySelectorAll('[type="submit"]')];
       submitButtons.forEach((button) => { button.disabled = true; });
       let receiptWindow = null;
       try {
-        if (form.dataset.form === 'login') {
+        if (form.dataset.form === 'support-message') {
+          const body = String(form.elements.body.value || '').trim();
+          await api('/api/support/messages', { method: 'POST', body: JSON.stringify({ body }) });
+          form.reset();
+          state.supportThread = await api('/api/support/thread');
+          await loadPage();
+        } else if (form.dataset.form === 'rental-payment') {
+          const body = Object.fromEntries(new FormData(form));
+          const proof = form.elements.proofPhoto.files[0];
+          if (!proof || !proof.size || proof.size > 2 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(proof.type)) {
+            throw new Error('Bukti pembayaran wajib berupa JPG, PNG, atau WebP, maksimal 2 MB.');
+          }
+          body.proofPhoto = await new Promise((resolve,reject)=>{
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('Bukti pembayaran gagal dibaca.'));
+            reader.onabort = () => reject(new Error('Pembacaan bukti pembayaran dibatalkan.'));
+            reader.readAsDataURL(proof);
+          });
+          body.requestId = form.dataset.requestId;
+          const payment = await api('/api/rental-payments',{method:'POST',body:JSON.stringify(body)});
+          await loadPage();
+          if (payment.emailNotificationSent) notify('Bukti pembayaran terkirim dan menunggu konfirmasi Administrator.');
+          else notify('Bukti tersimpan, tetapi email pemberitahuan gagal. Hubungi Administrator; jangan kirim ulang.', true, 12000);
+        } else if (form.dataset.form === 'login') {
           const data = Object.fromEntries(new FormData(form).entries());
           const session = await api('/api/login', { method: 'POST', body: JSON.stringify({ email: data.email, password: data.password }) });
           form.reset();
@@ -1242,6 +1447,7 @@
             body: JSON.stringify({
               email: data.email,
               password: data.password,
+              referralCode: data.referralCode,
               grosir: {
                 nama_grosir: data.nama_grosir,
                 no_telp: data.no_telp,
@@ -1478,7 +1684,10 @@
           if (form.dataset.form === 'donation-confirmation') document.getElementById('donation-send-status').textContent = error.message;
           notify(error.message, true);
         }
-      } finally { submitButtons.forEach((button) => { button.disabled = false; }); }
+      } finally {
+        if (form.dataset.form === 'rental-payment') delete form.dataset.saving;
+        submitButtons.forEach((button) => { button.disabled = false; });
+      }
     });
 
     function exportReport() {
@@ -1504,6 +1713,7 @@
     initializeApplication().catch((error) => {
       document.getElementById('login-container').textContent = `Gagal memuat halaman login: ${error.message}`;
     });
+    setInterval(refreshSupportChat, 3000);
   </script>
 </body>
 </html>

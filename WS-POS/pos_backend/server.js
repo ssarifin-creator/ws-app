@@ -45,6 +45,8 @@ const pool = process.env.DATABASE_URL
   : null;
 
 const SESSION_COOKIE = 'ws_pos_session';
+const { createRegistry } = require('../../shared/agent-registry.cjs');
+const agentRegistry = createRegistry({ Pool, pool });
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const REGISTRATION_WINDOW_MS = 15 * 60 * 1000;
 const REGISTRATION_LIMIT = 5;
@@ -159,15 +161,15 @@ async function insertUserAccount(email, password, grosirId) {
   return rows[0];
 }
 
-async function insertGrosirAndOwnerAccount(email, password, profile) {
+async function insertGrosirAndOwnerAccount(email, password, profile, referralCode = null) {
   await ensureDatabase();
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows: grosirRows } = await client.query(
-      'INSERT INTO grosir (nama_grosir, no_telp, alamat, owner, foto_toko) VALUES ($1, $2, $3, $4, $5) RETURNING grosir_id, nama_grosir, no_telp, alamat, owner',
-      [profile.namaGrosir, profile.noTelp || null, profile.alamat || null, profile.owner, profile.fotoToko]
+      'INSERT INTO grosir (nama_grosir, no_telp, alamat, owner, foto_toko, referral_code) VALUES ($1, $2, $3, $4, $5, $6) RETURNING grosir_id, nama_grosir, no_telp, alamat, owner',
+      [profile.namaGrosir, profile.noTelp || null, profile.alamat || null, profile.owner, profile.fotoToko, referralCode]
     );
     const { rows: userRows } = await client.query(
       'INSERT INTO users (email, password_hash, grosir_id) VALUES ($1, $2, $3) RETURNING id, email, created_at, grosir_id',
@@ -217,7 +219,6 @@ async function ensureDatabase() {
   if (!databaseInitialization) {
     databaseInitialization = (async () => {
       await pool.query(`
-    DROP SCHEMA IF EXISTS ws_pos CASCADE;
     CREATE SCHEMA IF NOT EXISTS ws_pos;
     DO $$
     DECLARE table_name TEXT;
@@ -263,9 +264,18 @@ async function ensureDatabase() {
       alamat TEXT,
       owner TEXT,
       foto_toko TEXT,
-      tgl_akses TIMESTAMPTZ
+      tgl_akses TIMESTAMPTZ,
+      st_app TEXT,
+      tgl_trial DATE
     );
     ALTER TABLE grosir ADD COLUMN IF NOT EXISTS tgl_akses TIMESTAMPTZ;
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS st_app TEXT;
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS tgl_trial DATE;
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS trial_days INTEGER CHECK (trial_days BETWEEN 1 AND 3650);
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS referral_code TEXT;
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS subscription_package TEXT;
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS subscription_duration TEXT;
+    ALTER TABLE grosir ADD COLUMN IF NOT EXISTS rental_period TEXT;
     CREATE TABLE IF NOT EXISTS suppliers (
       id SERIAL PRIMARY KEY,
       grosir_id INTEGER NOT NULL REFERENCES grosir(grosir_id),
@@ -628,7 +638,7 @@ function limitPasswordReset(req, res, next) {
   next();
 }
 
-function getResetMailTransporter() {
+function getSmtpTransporter() {
   const { SMTP_HOST: host, SMTP_USER: user, SMTP_PASS: pass, SMTP_FROM: from } = process.env;
   const port = Number(process.env.SMTP_PORT);
   if (!host || !user || !pass || !from || !Number.isInteger(port) || port < 1 || port > 65535) {
@@ -677,9 +687,9 @@ function createSession(user, res) {
     if (session.expiresAt <= now) sessions.delete(token);
   }
   const token = crypto.randomBytes(32).toString('hex');
-  sessions.set(token, { id: user.id, email: user.email, grosirId: user.grosir_id ?? null, expiresAt: now + SESSION_TTL_MS });
+  sessions.set(token, { id: user.id, email: user.email, grosirId: user.grosir_id ?? null, passwordHash: user.password_hash, trialExpired: Boolean(user.trial_expired), expiresAt: now + SESSION_TTL_MS });
   setSessionCookie(res, token);
-  return { user: { id: user.id, email: user.email } };
+  return { user: { id: user.id, email: user.email, trialExpired: Boolean(user.trial_expired) } };
 }
 
 function clearSessionCookie(res) {
@@ -687,15 +697,25 @@ function clearSessionCookie(res) {
   res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
 }
 
-function requireAuthentication(req, res, next) {
+async function validAccountSession(session) {
+  await ensureDatabase();
+  const { rowCount } = await pool.query(
+    'SELECT 1 FROM users WHERE id = $1 AND grosir_id = $2 AND password_hash = $3 AND email = $4',
+    [session.id, session.grosirId, session.passwordHash, session.email]
+  );
+  if (!rowCount) sessions.delete(session.token);
+  return rowCount > 0;
+}
+
+const requireAuthentication = asyncRoute(async (req, res, next) => {
   const session = getSession(req);
-  if (!session) {
+  if (!session || !(await validAccountSession(session))) {
     clearSessionCookie(res);
     return res.status(401).json({ error: 'Sesi tidak valid. Silakan login kembali.' });
   }
   req.user = { id: session.id, email: session.email, grosirId: session.grosirId };
   next();
-}
+});
 
 function requireGrosirId(req, res) {
   const grosirId = req.user.grosirId;
@@ -710,40 +730,60 @@ app.get('/api/health', (req, res) => {
   res.json({ databaseConfigured: Boolean(pool) });
 });
 
-app.get('/api/session', (req, res) => {
+app.get('/api/session', asyncRoute(async (req, res) => {
   const session = getSession(req);
-  if (!session) {
+  if (!session || !(await validAccountSession(session))) {
     clearSessionCookie(res);
     return res.json({ authenticated: false });
   }
-  res.json({ authenticated: true, user: { id: session.id, email: session.email } });
-});
+  const { rows } = await pool.query(
+    `SELECT CASE WHEN LOWER(TRIM(g.st_app))='trial'
+      AND (g.tgl_trial IS NULL OR CURRENT_DATE >= g.tgl_trial + COALESCE(g.trial_days,7))
+      THEN TRUE ELSE FALSE END AS trial_expired
+     FROM users u LEFT JOIN grosir g ON g.grosir_id=u.grosir_id WHERE u.id=$1`,
+    [session.id]
+  );
+  res.json({
+    authenticated: true,
+    user: { id: session.id, email: session.email, trialExpired: Boolean(rows[0]?.trial_expired) }
+  });
+}));
 
-const TRIAL_DAYS = 7;
 const registrationApps = {
   'WS POS': 'pos',
-  'WS Distribusi': 'dist',
-  'WS Accounting': 'acc',
-  'WS Pajak': 'pajak'
+  'WS Distribusi': 'dist'
 };
 let registrationColumnsReady = false;
 
 async function ensureRegistrationColumns() {
   if (registrationColumnsReady) return;
-  for (const schema of ['ws_pos', 'ws_dist', 'ws_acc', 'ws_pajak']) {
+  for (const schema of ['ws_pos', 'ws_dist']) {
     await pool.query(`ALTER TABLE ${schema}.users ADD COLUMN IF NOT EXISTS status_trial TEXT NOT NULL DEFAULT 'berlangganan' CHECK (status_trial IN ('trial','berlangganan'))`);
     await pool.query(`ALTER TABLE ${schema}.users ADD COLUMN IF NOT EXISTS tanggal_trial DATE`);
   }
+  await pool.query('ALTER TABLE ws_dist.distributor ADD COLUMN IF NOT EXISTS referral_code TEXT');
+  await pool.query('ALTER TABLE ws_dist.distributor ADD COLUMN IF NOT EXISTS trial_days INTEGER CHECK (trial_days BETWEEN 1 AND 3650)');
+  await pool.query('ALTER TABLE ws_dist.distributor ADD COLUMN IF NOT EXISTS subscription_package TEXT');
+  await pool.query('ALTER TABLE ws_dist.distributor ADD COLUMN IF NOT EXISTS subscription_duration TEXT');
   registrationColumnsReady = true;
 }
 
 app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, res) => {
   const body = req.body || {};
+  const referredAgent = body.agentPhone
+    ? await agentRegistry.resolveAgentByPhone(body.agentPhone)
+    : await agentRegistry.referral(body.referralCode);
+  const referralCode = typeof referredAgent === 'object'
+    ? referredAgent?.referral_code || null
+    : referredAgent;
   const { email, password } = validateUserCredentials(body);
   const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
   const nama = text(body.nama, 200);
   const telp = text(body.telp, 30);
   const alamat = text(body.alamat, 500);
+  const owner = text(body.owner, 200);
+  const subscriptionPackage = body.paket === 'Trial' ? 'Trial' : 'Berlangganan';
+  const subscriptionDuration = body.durasi === '12' ? '12' : body.durasi === '1' ? '1' : 'trial';
   if (!nama || !alamat || !/^\+?[0-9\s-]{8,16}$/.test(telp)) {
     return res.status(400).json({ error: 'Nama, nomor telepon, dan alamat wajib diisi dengan benar.' });
   }
@@ -752,49 +792,55 @@ app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, r
     return res.status(400).json({ error: 'Jenis pendaftaran tidak valid.' });
   }
   const requested = Array.isArray(body.aplikasi) ? body.aplikasi : [];
-  const targets = isTrial
-    ? Object.values(registrationApps)
-    : [...new Set(requested.map((name) => registrationApps[name]).filter(Boolean))];
+  const targets = [...new Set(requested.map((name) => registrationApps[name]).filter(Boolean))];
   if (!targets.length) {
     return res.status(400).json({ error: 'Pilih minimal satu aplikasi yang memiliki akun pengguna.' });
   }
 
   await ensureDatabase();
   await ensureRegistrationColumns();
+  const trialDays = isTrial ? (await agentRegistry.query('SELECT trial_days FROM admin.system_settings WHERE id=TRUE')).rows[0]?.trial_days : null;
+  if (isTrial && !trialDays) throw Object.assign(new Error('Pengaturan masa trial belum tersedia. Hubungi administrator.'), { status:503 });
   const passwordHash = await bcrypt.hash(password, 12);
   const status = isTrial ? 'trial' : 'berlangganan';
-  const trialDate = isTrial ? new Date().toISOString().slice(0, 10) : null;
   const client = await pool.connect();
+  const mappedClients = [];
   try {
     await client.query('BEGIN');
     if (targets.includes('pos')) {
       const { rows } = await client.query(
-        'INSERT INTO ws_pos.grosir (nama_grosir, no_telp, alamat, owner) VALUES ($1, $2, $3, $1) RETURNING grosir_id',
-        [nama, telp, alamat]
+        `INSERT INTO ws_pos.grosir (nama_grosir,no_telp,alamat,owner,referral_code,st_app,tgl_trial,trial_days,subscription_package,subscription_duration)
+         VALUES ($1,$2,$3,$4,$5,$7,CURRENT_DATE,$6,$8,$9) RETURNING grosir_id`,
+        [nama, telp, alamat, owner || nama, referralCode, trialDays, isTrial ? 'Trial' : 'Subscribe', subscriptionPackage, subscriptionDuration]
       );
       await client.query(
-        'INSERT INTO ws_pos.users (email, password_hash, grosir_id, status_trial, tanggal_trial) VALUES ($1, $2, $3, $4, $5)',
-        [email, passwordHash, rows[0].grosir_id, status, trialDate]
+        "INSERT INTO ws_pos.users (email,password_hash,grosir_id,status_trial,tanggal_trial) VALUES ($1,$2,$3,$4,CASE WHEN $4='trial' THEN CURRENT_DATE ELSE NULL END)",
+        [email, passwordHash, rows[0].grosir_id, status]
       );
+      mappedClients.push({ product: 'pos', clientId: String(rows[0].grosir_id) });
     }
     if (targets.includes('dist')) {
       const { rows } = await client.query(
-        'INSERT INTO ws_dist.distributor (nama_dist, alamat, owner, no_telp) VALUES ($1, $2, $1, $3) RETURNING kode_dist',
-        [nama, alamat, telp]
+        `INSERT INTO ws_dist.distributor (nama_dist,alamat,owner,no_telp,referral_code,st_app,tgl_trial,trial_days,subscription_package,subscription_duration)
+         VALUES ($1,$2,$1,$3,$4,$6,CURRENT_DATE,$5,$7,$8) RETURNING kode_dist`,
+        [nama, alamat, telp, referralCode, trialDays, isTrial ? 'Trial' : 'Subscribe', subscriptionPackage, subscriptionDuration]
       );
       await client.query(
-        'INSERT INTO ws_dist.users (id, email, password_hash, dist_id, status_trial, tanggal_trial) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)',
-        [email, passwordHash, rows[0].kode_dist, status, trialDate]
+        "INSERT INTO ws_dist.users (id,email,password_hash,dist_id,status_trial,tanggal_trial) VALUES (gen_random_uuid(),$1,$2,$3,$4,CASE WHEN $4='trial' THEN CURRENT_DATE ELSE NULL END)",
+        [email, passwordHash, rows[0].kode_dist, status]
       );
-    }
-    for (const [key, schema] of [['acc', 'ws_acc'], ['pajak', 'ws_pajak']]) {
-      if (!targets.includes(key)) continue;
-      await client.query(
-        `INSERT INTO ${schema}.users (id, email, password_hash, status_trial, tanggal_trial) VALUES (gen_random_uuid(), $1, $2, $3, $4)`,
-        [email, passwordHash, status, trialDate]
-      );
+      mappedClients.push({ product: 'dist', clientId: String(rows[0].kode_dist) });
     }
     await client.query('COMMIT');
+    if (referredAgent && typeof referredAgent === 'object') {
+      for (const mapped of mappedClients) {
+        await agentRegistry.query(
+          `UPDATE admin.agent_rental_payments SET agent_id=$3
+           WHERE product=$1 AND client_id=$2 AND agent_id IS NULL`,
+          [mapped.product, mapped.clientId, referredAgent.id]
+        );
+      }
+    }
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     if (error.code === '23505') {
@@ -805,13 +851,21 @@ app.post('/api/pendaftaran', limitRegistrationAttempts, asyncRoute(async (req, r
     client.release();
   }
 
-  res.status(201).json({ status, trialDays: isTrial ? TRIAL_DAYS : null, applications: targets });
+  res.status(201).json({
+    status,
+    trialDays,
+    applications: targets,
+    agent: referredAgent && typeof referredAgent === 'object'
+      ? { id: referredAgent.id, name: referredAgent.name, phone: referredAgent.phone, referralCode }
+      : null
+  });
 }));
 
 app.post('/api/register', limitRegistrationAttempts, asyncRoute(async (req, res) => {
   const { email, password } = validateUserCredentials(req.body);
   const profile = validateGrosirProfile(req.body && req.body.grosir);
-  const registration = await insertGrosirAndOwnerAccount(email, password, profile);
+  const referralCode = await agentRegistry.referral(req.body?.agentPhone || req.body?.referralCode);
+  const registration = await insertGrosirAndOwnerAccount(email, password, profile, referralCode);
   res.status(201).json({ email: registration.user.email });
 }));
 
@@ -824,16 +878,17 @@ app.post('/api/login', asyncRoute(async (req, res) => {
 
   await ensureDatabase();
   const { rows } = await pool.query(
-    "SELECT id, email, password_hash, grosir_id, (status_trial = 'trial' AND CURRENT_DATE >= tanggal_trial + 7) AS trial_expired FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1",
+    `SELECT u.id,u.email,u.password_hash,u.grosir_id,
+      CASE WHEN g.trial_days IS NOT NULL THEN COALESCE(LOWER(TRIM(g.st_app)),'trial')='trial'
+        AND (g.tgl_trial IS NULL OR CURRENT_DATE >= g.tgl_trial + g.trial_days)
+      ELSE u.status_trial='trial' AND CURRENT_DATE >= u.tanggal_trial + 7 END AS trial_expired
+      FROM users u LEFT JOIN grosir g ON g.grosir_id=u.grosir_id WHERE LOWER(u.email)=LOWER($1) LIMIT 1`,
     [email]
   );
   const user = rows[0];
   const resetVersion = user ? passwordResetVersions.get(user.id) : undefined;
   if (!user || !(await bcrypt.compare(password, user.password_hash))) {
     return res.status(401).json({ error: 'Email atau password salah.' });
-  }
-  if (user.trial_expired) {
-    return res.status(403).json({ error: 'Masa trial 7 hari telah berakhir. Silakan berlangganan untuk melanjutkan.' });
   }
   if (user.grosir_id !== null) {
     const { rowCount } = await pool.query(
@@ -854,8 +909,9 @@ app.post('/api/forgot-password', limitPasswordReset, asyncRoute(async (req, res)
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return res.status(400).json({ error: 'Alamat email tidak valid.' });
   }
-  const { transporter, from } = getResetMailTransporter();
+  const { transporter, from } = getSmtpTransporter();
   await ensureDatabase();
+  let deliveryFailed = false;
   const { rows } = await pool.query('SELECT id, email FROM users WHERE LOWER(email)=LOWER($1)', [email]);
   if (rows.length) {
     const token = crypto.randomBytes(32).toString('hex');
@@ -883,8 +939,12 @@ app.post('/api/forgot-password', limitPasswordReset, asyncRoute(async (req, res)
           console.error('Token reset gagal dibersihkan:', cleanupError);
         }
         console.error('Email reset password gagal dikirim:', error);
+        deliveryFailed = true;
       }
     }
+  }
+  if (deliveryFailed) {
+    return res.status(502).json({ error: 'Pengiriman email reset password gagal. Periksa koneksi SMTP dan coba kembali.' });
   }
   res.json({ message: 'Jika email terdaftar, tautan reset akan dikirim. Jika tidak diterima, hubungi administrator.' });
 }));
@@ -937,6 +997,37 @@ app.post('/api/logout', (req, res) => {
 });
 
 app.use('/api', requireAuthentication);
+
+app.use('/api', asyncRoute(async (req, res, next) => {
+  if (!req.user.grosirId) return next();
+  const { rows } = await pool.query(
+    `SELECT CASE WHEN LOWER(TRIM(st_app))='trial'
+      AND (tgl_trial IS NULL OR CURRENT_DATE >= tgl_trial + COALESCE(trial_days,7))
+      THEN TRUE ELSE FALSE END AS trial_expired
+     FROM grosir WHERE grosir_id=$1`,
+    [req.user.grosirId]
+  );
+  const trialExpired = Boolean(rows[0]?.trial_expired);
+  req.user.trialExpired = trialExpired;
+  if (!trialExpired) return next();
+  const allowedRental = req.path === '/rental-payments' || req.path.startsWith('/rental-payments/');
+  const allowedSupport = req.path === '/support/thread' || req.path === '/support/messages';
+  const allowedProfile = req.method === 'GET' && req.path === '/grosir/profile';
+  if (allowedRental || allowedSupport || allowedProfile) return next();
+  return res.status(403).json({
+    error: 'Masa trial telah berakhir dan pembayaran belum dikonfirmasi. Hanya Pembayaran Sewa yang dapat digunakan.'
+  });
+}));
+
+require('../../shared/rental-payments.cjs').registerClientRentalRoutes({
+  app, registry: agentRegistry, pool, product: 'pos', authenticate: (_req, _res, next) => next(),
+  clientId: req => req.user.grosirId, wrap: asyncRoute, getMailTransporter: getSmtpTransporter
+});
+
+require('../../shared/support-chat.cjs').registerClientSupport({
+  app, registry: agentRegistry, pool, product: 'pos', authenticate: (_req, _res, next) => next(),
+  clientId: req => req.user.grosirId, wrap: asyncRoute
+});
 
 const donationBankAccounts = {
   BRI: '213501015773506',
@@ -1168,13 +1259,38 @@ app.get('/api/users', asyncRoute(async (req, res) => {
 app.get('/api/grosir/profile', asyncRoute(async (req, res) => {
   await ensureDatabase();
   const { rows } = await pool.query(
-    `SELECT g.grosir_id, g.nama_grosir, g.no_telp, g.alamat, g.owner, g.foto_toko, g.tgl_akses
+    `SELECT g.grosir_id, g.nama_grosir, g.no_telp, g.alamat, g.owner, g.foto_toko, g.tgl_akses,
+      g.st_app, g.tgl_trial, g.trial_days, g.subscription_package, g.subscription_duration, g.rental_period,
+      u.email
      FROM users u JOIN grosir g ON g.grosir_id = u.grosir_id
      WHERE u.id = $1`,
     [req.user.id]
   );
   if (!rows[0]) return res.status(404).json({ error: 'Profil grosir tidak ditemukan untuk akun ini.' });
-  res.json(rows[0]);
+  const profile = rows[0];
+  if (!profile.rental_period) {
+    const payment = await agentRegistry.query(
+      `SELECT MAX(d.period) AS rental_period
+       FROM admin.agent_rental_payments p
+       JOIN admin.agent_rental_payment_details d ON d.payment_id=p.id
+       WHERE p.product='pos' AND p.status='confirmed' AND p.activation_sync_enabled
+         AND p.client_id=$1
+         AND (p.duration_months=1 OR d.payment_date <= (NOW() AT TIME ZONE 'Asia/Jakarta')::date)`,
+      [String(profile.grosir_id)]
+    );
+    if (payment.rows[0]?.rental_period) {
+      const updated = await pool.query(`UPDATE grosir SET rental_period=$2
+        WHERE grosir_id=$1 AND (rental_period IS NULL OR rental_period='')
+        RETURNING rental_period`, [profile.grosir_id, payment.rows[0].rental_period]);
+      if (updated.rows.length) profile.rental_period = updated.rows[0].rental_period;
+      else {
+        const current = await pool.query('SELECT rental_period FROM grosir WHERE grosir_id=$1', [profile.grosir_id]);
+        if (!current.rows.length) return res.status(404).json({ error: 'Profil grosir akun tidak ditemukan.' });
+        profile.rental_period = current.rows[0].rental_period;
+      }
+    }
+  }
+  res.json(profile);
 }));
 
 app.put('/api/grosir/profile', asyncRoute(async (req, res) => {
@@ -1185,7 +1301,8 @@ app.put('/api/grosir/profile', asyncRoute(async (req, res) => {
      SET nama_grosir = $1, no_telp = $2, alamat = $3, owner = $4,
        foto_toko = COALESCE($5, foto_toko)
      WHERE grosir_id = (SELECT grosir_id FROM users WHERE id = $6)
-     RETURNING grosir_id, nama_grosir, no_telp, alamat, owner, foto_toko, tgl_akses`,
+     RETURNING grosir_id, nama_grosir, no_telp, alamat, owner, foto_toko, tgl_akses,
+       st_app, tgl_trial, trial_days`,
     [profile.namaGrosir, profile.noTelp || null, profile.alamat || null, profile.owner, profile.fotoToko, req.user.id]
   );
   if (!rows[0]) return res.status(404).json({ error: 'Profil grosir tidak ditemukan untuk akun ini.' });

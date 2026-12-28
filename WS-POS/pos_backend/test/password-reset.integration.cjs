@@ -73,8 +73,13 @@ async function worker() {
     const secondLogin = await request('/api/login', credentials);
     assert.equal(secondLogin.status, 200);
     await pool.query("UPDATE ws_pos.users SET status_trial='trial', tanggal_trial=CURRENT_DATE - 7");
-    assert.equal((await request('/api/login', credentials)).status, 403);
+    await pool.query("UPDATE ws_pos.grosir SET st_app='Trial', tgl_trial=CURRENT_DATE - 7, trial_days=7");
+    const expiredTrialLogin = await request('/api/login', credentials);
+    assert.equal(expiredTrialLogin.status, 200);
+    const blockedData = await fetch(`${base}/api/users`, { headers: { Cookie: expiredTrialLogin.cookie } });
+    assert.equal(blockedData.status, 403);
     await pool.query("UPDATE ws_pos.users SET status_trial='berlangganan'");
+    await pool.query("UPDATE ws_pos.grosir SET st_app='Subscribe'");
     assert.equal((await request('/api/forgot-password', { email: credentials.email })).status, 503);
     Object.assign(process.env, {
       SMTP_HOST: '127.0.0.1', SMTP_PORT: String(smtp.address().port), SMTP_SECURE: 'false',
