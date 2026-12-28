@@ -459,17 +459,6 @@ async function ensureDatabase() {
       ON sale_item_purchase_order_allocations(sale_item_id)
       WHERE purchase_order_item_id IS NULL;
     CREATE SEQUENCE IF NOT EXISTS sale_return_seq;
-    DO $$
-    BEGIN
-      IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'ws_pos' AND table_name = 'sale_returns') THEN
-        BEGIN
-          DROP TABLE IF EXISTS ws_pos.sale_return_items CASCADE;
-          DROP TABLE IF EXISTS ws_pos.sale_returns CASCADE;
-        EXCEPTION WHEN OTHERS THEN
-          NULL;
-        END;
-      END IF;
-    END $$;
     CREATE TABLE IF NOT EXISTS sale_returns (
       id SERIAL PRIMARY KEY,
       grosir_id INTEGER NOT NULL REFERENCES grosir(grosir_id),
