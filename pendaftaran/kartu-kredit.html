@@ -110,7 +110,7 @@
           const response = await fetch('/api/pembayaran/midtrans', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ nama: order.nama, email: order.email, telp: order.telp, apps: order.apps })
+            body: JSON.stringify({ nama: order.nama, email: order.email, telp: order.telp, apps: order.apps, duration: order.duration })
           });
           const result = await response.json().catch(() => ({}));
           if (!response.ok || !result.redirectUrl) throw new Error(result.error || 'Pembayaran gagal dimulai.');

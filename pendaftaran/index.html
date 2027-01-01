@@ -6,15 +6,34 @@
   <link rel="icon" type="image/png" sizes="any" href="/Image/wisdom-sun-logo.png?v=wisdom-sun-logo">
   <link rel="shortcut icon" type="image/png" href="/favicon.ico?v=wisdom-sun-logo">
   <title>Pendaftaran - Workspace WS</title>
+  <script data-launcher-theme>
+    (function () {
+      function applyLauncherTheme() {
+        const cookie = document.cookie.split(';').map((part) => part.trim())
+          .find((part) => part.startsWith('ws_theme='));
+        const theme = cookie ? cookie.slice('ws_theme='.length) : localStorage.getItem('ws-launcher-theme');
+        document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
+      }
+      applyLauncherTheme();
+      window.addEventListener('pageshow', applyLauncherTheme);
+      window.addEventListener('storage', (event) => {
+        if (event.key === 'ws-theme' || event.key === 'ws-launcher-theme') applyLauncherTheme();
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') applyLauncherTheme();
+      });
+    })();
+  </script>
   <style>
     :root {
-      --ink: #1c2924;
-      --muted: #78827d;
-      --line: #e6e9e5;
-      --paper: #f5f6f2;
-      --green: #245c49;
-      --green-dark: #183c32;
-      --green-soft: #e7f1eb;
+      --ink: #17324d;
+      --muted: #66798b;
+      --line: #dbe8f3;
+      --paper: #eef6ff;
+      --green: #1767a4;
+      --green-dark: #123d63;
+      --green-soft: #e8f3fd;
+      --yellow: #ffd84d;
       --red: #b3261e;
     }
     * { box-sizing: border-box; }
@@ -25,26 +44,58 @@
       display: grid;
       place-items: center;
       color: var(--ink);
-      background: radial-gradient(circle at 20% 20%, #e1eee5, transparent 38%), var(--paper);
+      background: #edf5fd url("/pendaftaran/backgrond.png") center / cover fixed no-repeat;
       font-family: "DM Sans", "Segoe UI", Arial, sans-serif;
       font-size: 14px;
     }
-    .card {
-      width: min(560px, 100%);
+    .registration-shell {
+      width: min(1120px, 100%);
+      display: grid;
+      grid-template-columns: minmax(330px, .85fr) minmax(470px, 1.15fr);
+      overflow: hidden;
+      border: 1px solid rgba(156, 190, 220, .58);
+      border-radius: 20px;
+      background: rgba(255, 255, 255, .94);
+      box-shadow: 0 24px 70px rgba(43, 91, 132, .18);
+    }
+    .info-panel {
+      position: relative;
+      overflow: hidden;
+      padding: 42px 38px;
+      background:
+        linear-gradient(145deg, rgba(255,255,255,.96) 0 46%, rgba(255,216,77,.78) 46% 54%, rgba(219,239,255,.96) 54% 100%);
+    }
+    .form-card {
+      max-height: calc(100vh - 48px);
+      overflow-y: auto;
       padding: 34px;
-      border: 1px solid var(--line);
-      border-radius: 12px;
       background: #fff;
-      box-shadow: 0 16px 38px rgba(24, 45, 36, .12);
     }
     .brand { display: flex; align-items: center; gap: 14px; }
-    .brand img { width: 64px; height: 64px; border-radius: 10px; object-fit: contain; background: #f7f3e8; }
+    .brand img { width: 64px; height: 64px; border-radius: 10px; object-fit: contain; background: #fff; box-shadow: 0 8px 20px rgba(38, 95, 140, .10); }
     .brand span { color: var(--green-dark); font-size: 22px; font-weight: 800; }
-    h1 { margin: 30px 0 8px; color: var(--ink); font-size: 30px; font-weight: 700; line-height: 1.2; }
+    h1 { margin: 30px 0 8px; color: var(--ink); font-size: clamp(30px, 4vw, 44px); font-weight: 800; line-height: 1.12; }
     .sub { margin: 0 0 12px; color: var(--muted); font-size: 17px; line-height: 1.45; }
     .note { margin: 0 0 24px; color: var(--muted); font-size: 15px; line-height: 1.5; }
     label, legend { display: block; margin-bottom: 8px; color: #5d6963; font-size: 14px; font-weight: 700; }
     .field { margin-bottom: 20px; }
+    .field.required-field label::after {
+      margin-left: 6px;
+      color: #c96f1a;
+      content: "Wajib";
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .field.required-field input,
+    .field.required-field textarea {
+      border-color: #e8b56d;
+      background: #fffaf2;
+    }
+    .field.required-field input:focus,
+    .field.required-field textarea:focus {
+      border-color: #c97724;
+      box-shadow: 0 0 0 3px rgba(201, 119, 36, .14);
+    }
     input[type=text], input[type=tel], input[type=email], input[type=password], textarea {
       width: 100%;
       padding: 14px 16px;
@@ -95,137 +146,301 @@
       cursor: pointer;
     }
     button:hover { background: var(--green-dark); }
-    @media (max-width: 480px) { .apps { grid-template-columns: 1fr; } .card { padding: 25px 21px; } }
+    .price-table {
+      width: 100%;
+      margin-top: 28px;
+      border-collapse: separate;
+      border-spacing: 0;
+      overflow: hidden;
+      border: 1px solid #a9c5dc;
+      border-radius: 10px;
+      background: rgba(255,255,255,.92);
+      box-shadow: 0 12px 28px rgba(40, 97, 143, .12);
+      table-layout: fixed;
+    }
+    .price-table th,
+    .price-table td {
+      height: 44px;
+      padding: 8px 7px;
+      border-right: 1px solid #a9c5dc;
+      border-bottom: 1px solid #a9c5dc;
+      text-align: center;
+      font-size: 14px;
+    }
+    .price-table th { color: #17324d; background: #d8ebff; font-weight: 800; }
+    .price-table tr:last-child td { border-bottom: 0; }
+    .price-table th:last-child,
+    .price-table td:last-child { border-right: 0; }
+    .price-table td:first-child { text-align: left; font-weight: 800; }
+    .price-option {
+      width: 100%;
+      min-height: 44px;
+      padding: 6px 4px;
+      border: 2px solid transparent;
+      border-radius: 7px;
+      color: var(--ink);
+      background: transparent;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+    .price-option:hover {
+      border-color: #77a8d1;
+      background: #edf6ff;
+    }
+    .price-option.selected {
+      border-color: #1d77ba;
+      color: #fff;
+      background: #1d77ba;
+      box-shadow: 0 6px 14px rgba(29, 119, 186, .24);
+    }
+    html[data-theme="dark"] {
+      color-scheme: dark;
+      --ink: #e5eef7;
+      --muted: #b2c3d2;
+      --line: #40596c;
+      --paper: #101b25;
+      --green: #92cbf3;
+      --green-dark: #d3eaff;
+      --green-soft: #253e50;
+      --red: #ffb4a9;
+    }
+    html[data-theme="dark"] body {
+      background: linear-gradient(rgba(7, 18, 28, .84), rgba(7, 18, 28, .84)),
+        url("/pendaftaran/backgrond.png") center / cover fixed no-repeat;
+    }
+    html[data-theme="dark"] .registration-shell { border-color: #40596c; background: #152430; }
+    html[data-theme="dark"] .info-panel {
+      background: linear-gradient(145deg, #182936 0 46%, #5c4d29 46% 54%, #203749 54% 100%);
+    }
+    html[data-theme="dark"] .form-card { background: #152430; }
+    html[data-theme="dark"] label, html[data-theme="dark"] legend { color: #c9d8e3; }
+    html[data-theme="dark"] .field.required-field label::after { color: #ffca7c; }
+    html[data-theme="dark"] input[type=text], html[data-theme="dark"] input[type=tel],
+    html[data-theme="dark"] input[type=email], html[data-theme="dark"] input[type=password],
+    html[data-theme="dark"] textarea { color: var(--ink); background: #101b25; }
+    html[data-theme="dark"] .field.required-field input,
+    html[data-theme="dark"] .field.required-field textarea { border-color: #aa7f43; background: #30291f; }
+    html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color: #a7b7c3; }
+    html[data-theme="dark"] .price-table { border-color: var(--line); background: #192c3a; }
+    html[data-theme="dark"] .price-table th,
+    html[data-theme="dark"] .price-table td { border-color: var(--line); }
+    html[data-theme="dark"] .price-table th { color: var(--ink); background: #294354; }
+    html[data-theme="dark"] .price-option:hover { border-color: #92cbf3; background: #294354; }
+    html[data-theme="dark"] .price-option.selected { color: #fff; background: #1767a4; }
+    html[data-theme="dark"] .error { border-color: #794a44; color: #ffc0b7; background: #392421; }
+    html[data-theme="dark"] .success { border-color: #466c56; color: #d0ecd9; background: #20392b; }
+    html[data-theme="dark"] button[type="submit"] { background: #1767a4; }
+    html[data-theme="dark"] button[type="submit"]:hover { background: #125382; }
+    @media (max-width: 860px) {
+      body { place-items: start center; padding: 12px; }
+      .registration-shell { grid-template-columns: 1fr; }
+      .info-panel { padding: 28px 24px 24px; }
+      .form-card { max-height: none; padding: 26px 24px; }
+    }
+    @media (max-width: 480px) {
+      .apps { grid-template-columns: 1fr; }
+      .registration-shell { border-radius: 14px; }
+      .info-panel { padding: 22px 16px; }
+      .form-card { padding: 24px 16px; }
+      .price-table th,
+      .price-table td { height: 40px; padding: 6px 3px; font-size: 11px; }
+    }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="brand">
-      <img src="/Image/wisdom-sun-logo.png" alt="Wisdom Sun">
-      <span>WS APLIKASI</span>
-    </div>
-    <h1>Daftar Aplikasi</h1>
-    <p class="sub">Daftarkan data diri dan akun Anda untuk mulai menggunakan aplikasi Workspace WS.</p>
-    <p class="note">Pilih satu atau lebih aplikasi yang akan digunakan.</p>
+  <main class="registration-shell">
+    <aside class="info-panel">
+      <div class="brand">
+        <img src="/Image/wisdom-sun-logo.png" alt="Wisdom Sun">
+        <span>WS APLIKASI</span>
+      </div>
+      <h1>Pilih Paket Berlangganan</h1>
+      <p class="sub" id="package-description">Memuat informasi paket berlangganan...</p>
+      <table class="price-table" aria-label="Paket langganan WS POS dan WS Distribusi">
+        <thead>
+          <tr>
+            <th></th>
+            <th>TRIAL</th>
+            <th>1 BULAN</th>
+            <th>1 TAHUN</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>POS</td>
+            <td><button type="button" class="price-option" data-app="WS POS" data-package="trial" data-duration="trial" disabled>Memuat...</button></td>
+            <td><button type="button" class="price-option" data-app="WS POS" data-package="monthly" data-duration="1" disabled>Memuat...</button></td>
+            <td><button type="button" class="price-option" data-app="WS POS" data-package="annual" data-duration="12" disabled>Memuat...</button></td>
+          </tr>
+          <tr>
+            <td>DISTRIBUSI</td>
+            <td><button type="button" class="price-option" data-app="WS Distribusi" data-package="trial" data-duration="trial" disabled>Memuat...</button></td>
+            <td><button type="button" class="price-option" data-app="WS Distribusi" data-package="monthly" data-duration="1" disabled>Memuat...</button></td>
+            <td><button type="button" class="price-option" data-app="WS Distribusi" data-package="annual" data-duration="12" disabled>Memuat...</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </aside>
+    <section class="form-card" aria-labelledby="registration-title">
+    <h2 id="registration-title" style="margin:0 0 8px;color:var(--ink);font-size:24px;">Daftar Aplikasi</h2>
+    <p class="note">Daftarkan data diri dan akun Anda untuk mulai menggunakan aplikasi Workspace WS.</p>
     <div class="success" id="success" hidden>Pendaftaran berhasil dicatat.</div>
     <form id="register-form" novalidate>
-      <div class="field">
-        <label for="nama">Nama</label>
-        <input type="text" id="nama" name="nama" autocomplete="name" required>
+      <input type="hidden" name="durasi" value="trial">
+      <input type="hidden" name="paket" value="Trial">
+      <input type="hidden" name="selectedApp" value="">
+      <input type="hidden" name="aplikasi" value="WS PPOB">
+      <input type="hidden" name="aplikasi" value="WS Game">
+      <div class="field required-field">
+        <label for="nama" id="nama-label">Nama Grosir</label>
+        <input type="text" id="nama" name="nama" autocomplete="organization" required>
       </div>
-      <div class="field">
-        <label for="telp">No. telepon</label>
+      <div class="field required-field" id="owner-field" hidden>
+        <label for="owner">Nama Pemilik</label>
+        <input type="text" id="owner" name="owner" autocomplete="name">
+      </div>
+      <div class="field required-field">
+        <label for="telp" id="telp-label">No. telepon Grosir</label>
         <input type="tel" id="telp" name="telp" autocomplete="tel" inputmode="tel" required>
       </div>
-      <div class="field">
-        <label for="alamat">Alamat</label>
+      <div class="field required-field">
+        <label for="alamat" id="alamat-label">Alamat Grosir</label>
         <textarea id="alamat" name="alamat" autocomplete="street-address" required></textarea>
       </div>
-      <div class="field">
+      <div class="field required-field">
         <label for="email">Email</label>
         <input type="email" id="email" name="email" autocomplete="email" required>
       </div>
-      <div class="field">
+      <div class="field required-field">
         <label for="password">Password</label>
         <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" required>
       </div>
-      <fieldset>
-        <legend>Jenis pendaftaran</legend>
-        <div class="apps">
-          <label class="app"><input type="radio" name="paket" value="Trial" checked> Trial</label>
-          <label class="app"><input type="radio" name="paket" value="Berlangganan"> Berlangganan</label>
-        </div>
-      </fieldset>
-      <fieldset>
-        <legend>Pilihan aplikasi (pilih satu atau lebih)</legend>
-        <div class="apps">
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS POS" data-price="150000"> <span class="app-name">1. WS POS</span> <small>Rp 150.000</small></label>
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS Distribusi" data-price="300000"> <span class="app-name">2. WS Distribusi</span> <small>Rp 300.000</small></label>
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS Accounting" data-price="150000"> <span class="app-name">3. WS Accounting</span> <small>Rp 150.000</small></label>
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS Pajak" data-price="100000"> <span class="app-name">4. WS Pajak</span> <small>Rp 100.000</small></label>
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS HR" data-price="200000"> <span class="app-name">5. WS HR</span> <small>Rp 200.000</small></label>
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS PPOB" data-price="0" checked> <span class="app-name">WS PPOB</span> <small>Free</small></label>
-          <label class="app"><input type="checkbox" name="aplikasi" value="WS Game" data-price="0" checked> <span class="app-name">WS Game</span> <small>Free</small></label>
-        </div>
-      </fieldset>
-      <div class="total"><span>Total pembayaran per bulan</span><strong id="total">Rp 0</strong></div>
-      <fieldset>
-        <legend>Metode pembayaran</legend>
-        <div class="apps">
-          <label class="app"><input type="radio" name="pembayaran" value="Kartu kredit" checked> Kartu kredit</label>
-          <label class="app"><input type="radio" name="pembayaran" value="QRIS"> QRIS</label>
-          <label class="app"><input type="radio" name="pembayaran" value="Transfer bank"> Transfer bank</label>
-        </div>
-        <div class="accounts" id="accounts" hidden>
-          <div><span>BRI</span><strong>213501015773506</strong></div>
-          <div><span>BCA</span><strong>6320677767</strong></div>
-          <div><span>HIBANK</span><strong>610109081</strong></div>
-        </div>
-      </fieldset>
+      <div class="field">
+        <label for="agent-phone">No. HP agen (opsional)</label>
+        <input type="tel" id="agent-phone" name="agentPhone" inputmode="tel" maxlength="32" placeholder="Contoh: 081234567890">
+      </div>
       <p class="error" id="error" role="alert"></p>
       <button type="submit">Daftar</button>
     </form>
+    </section>
   </main>
   <script>
     (function () {
       const form = document.getElementById('register-form');
       const error = document.getElementById('error');
       const success = document.getElementById('success');
-      const totalEl = document.getElementById('total');
-      const rupiah = (n) => 'Rp ' + n.toLocaleString('id-ID');
-      const checkedApps = () => Array.from(form.querySelectorAll('input[name="aplikasi"]:checked'));
-      const total = () => form.querySelector('input[name="paket"]:checked').value === 'Trial'
-        ? 0
-        : checkedApps().reduce((sum, input) => sum + Number(input.dataset.price || 0), 0);
-      const updateTotal = () => {
-        totalEl.textContent = rupiah(total());
-        document.getElementById('accounts').hidden = form.querySelector('input[name="pembayaran"]:checked').value !== 'Transfer bank';
+      const registrationApi = ['wsaplikasi.id', 'www.wsaplikasi.id'].includes(window.location.hostname)
+        ? 'https://wspos.wsaplikasi.id/api/pendaftaran' : '/api/pendaftaran';
+      const options = document.querySelectorAll('.price-option');
+      const description = document.getElementById('package-description');
+      fetch(registrationApi, { cache: 'no-store' }).then(async (response) => {
+        const settings = await response.json();
+        if (!response.ok || !Number.isInteger(settings.trialDays) || settings.trialDays < 1) {
+          throw new Error(settings.error || 'Informasi paket belum tersedia.');
+        }
+        description.textContent = `Mulai dengan trial gratis ${settings.trialDays} hari, lalu lanjutkan dengan paket bulanan atau tahunan.`;
+        const prices = {
+          'WS POS': { monthly: settings.posMonthlyPrice, annual: settings.posYearlyPrice },
+          'WS Distribusi': { monthly: settings.distMonthlyPrice, annual: settings.distYearlyPrice }
+        };
+        options.forEach((option) => {
+          if (option.dataset.package === 'trial') {
+            option.textContent = `FREE ${settings.trialDays} HARI`;
+            option.disabled = false;
+            return;
+          }
+          const price = prices[option.dataset.app]?.[option.dataset.package];
+          const amount = Number(price);
+          if (price == null || price === '' || !Number.isFinite(amount) || amount <= 0) {
+            option.textContent = 'Belum tersedia';
+            return;
+          }
+          option.textContent = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(amount);
+          option.disabled = false;
+        });
+      }).catch((err) => {
+        description.textContent = 'Informasi paket belum tersedia. Muat ulang halaman atau hubungi administrator.';
+        options.forEach((option) => { option.textContent = '-'; });
+        error.textContent = err.message || 'Informasi paket gagal dimuat.';
+      });
+      const checkedApps = () => form.elements.selectedApp.value
+        ? [form.elements.selectedApp.value]
+        : [];
+      const durationInput = form.elements.durasi;
+      const packageInput = form.elements.paket;
+      const selectPackage = (option) => {
+        const app = option.dataset.app;
+        const packageType = option.dataset.package;
+        form.elements.selectedApp.value = app;
+        const isPos = app === 'WS POS';
+        document.getElementById('owner-field').hidden = !isPos;
+        document.getElementById('owner').required = isPos;
+        document.getElementById('nama-label').textContent = isPos ? 'Nama Grosir' : 'Nama Distributor';
+        document.getElementById('telp-label').textContent = isPos ? 'No. telepon Grosir' : 'No. telepon Distributor';
+        document.getElementById('alamat-label').textContent = isPos ? 'Alamat Grosir' : 'Alamat Distributor';
+        packageInput.value = packageType === 'trial' ? 'Trial' : 'Berlangganan';
+        durationInput.value = option.dataset.duration;
+        document.querySelectorAll('.price-option').forEach((button) => button.classList.toggle('selected', button === option));
       };
-      form.addEventListener('change', updateTotal);
-      form.addEventListener('reset', () => setTimeout(updateTotal));
-      updateTotal();
+      document.querySelectorAll('.price-option').forEach((option) => {
+        option.addEventListener('click', () => selectPackage(option));
+      });
+      form.addEventListener('reset', () => setTimeout(() => {
+        durationInput.value = 'trial';
+        packageInput.value = 'Trial';
+        form.elements.selectedApp.value = '';
+        document.getElementById('owner-field').hidden = true;
+        document.getElementById('owner').required = false;
+        document.getElementById('nama-label').textContent = 'Nama Grosir';
+        document.getElementById('telp-label').textContent = 'No. telepon Grosir';
+        document.getElementById('alamat-label').textContent = 'Alamat Grosir';
+        document.querySelectorAll('.price-option').forEach((button) => button.classList.remove('selected'));
+      }));
       form.addEventListener('submit', async function (event) {
         event.preventDefault();
         success.hidden = true;
         const data = new FormData(form);
         const apps = data.getAll('aplikasi');
+        if (form.elements.selectedApp.value && !apps.includes(form.elements.selectedApp.value)) apps.push(form.elements.selectedApp.value);
         const value = (key) => String(data.get(key) || '').trim();
         let message = '';
         if (!value('nama')) message = 'Nama wajib diisi.';
+        else if (form.elements.selectedApp.value === 'WS POS' && !value('owner')) message = 'Nama pemilik wajib diisi untuk WS POS.';
         else if (!/^\+?[0-9\s-]{8,16}$/.test(value('telp'))) message = 'Masukkan nomor telepon yang valid.';
         else if (!value('alamat')) message = 'Alamat wajib diisi.';
         else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value('email'))) message = 'Masukkan alamat email yang valid.';
         else if (value('password').length < 8) message = 'Password minimal 8 karakter.';
-        else if (!apps.length) message = 'Pilih minimal satu aplikasi.';
+        else if (!form.elements.selectedApp.value) message = 'Pilih paket aplikasi pada tabel di sebelah kiri.';
         error.textContent = message;
         if (message) return;
 
         const submit = form.querySelector('button[type="submit"]');
         submit.disabled = true;
         try {
-          const response = await fetch('/api/pendaftaran', {
+          const response = await fetch(registrationApi, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               nama: value('nama'),
+              owner: value('owner'),
               telp: value('telp'),
               alamat: value('alamat'),
               email: value('email'),
               password: String(data.get('password') || ''),
+              agentPhone: value('agentPhone'),
               paket: value('paket'),
+              durasi: String(form.elements.durasi.value || 'trial'),
               aplikasi: apps
             })
           });
           const result = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(result.error || 'Pendaftaran gagal disimpan.');
 
-          if (value('paket') === 'Berlangganan' && value('pembayaran') === 'Kartu kredit' && total() > 0) {
-            sessionStorage.setItem('ws_pendaftaran', JSON.stringify({ nama: value('nama'), email: value('email'), telp: value('telp'), paket: value('paket'), apps: apps, total: total() }));
-            window.location.href = '/pendaftaran/kartu-kredit.html';
-            return;
-          }
           const trialNote = result.status === 'trial' ? ' Masa trial ' + result.trialDays + ' hari dimulai hari ini.' : '';
-          success.textContent = 'Pendaftaran ' + value('paket') + ' berhasil disimpan.' + trialNote + ' Total per bulan: ' + rupiah(total()) + ' (' + value('pembayaran') + ').';
+          success.textContent = packageInput.value === 'Trial'
+            ? 'Pendaftaran berhasil. Silakan login.' + trialNote
+            : 'Pendaftaran berhasil. Akses trial tersedia selama ' + result.trialDays + ' hari. Silakan login dan lanjutkan pembayaran.';
           success.hidden = false;
           form.reset();
         } catch (err) {
